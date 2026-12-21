@@ -97,208 +97,282 @@ void EndSpear(void)
 
 //==========================================================================
 
+//==========================================================================
+
+#ifndef JAPAN
+
+// ball stuff
+
+#define BALLX		160			// middle of the screen
+#define BALLY		94
+#define BALLRX		100			// radius. something we all learned in MS
+#define BALLRY		84			// rows
+#define BALLFPS		60			// fps
+#define BALLSTART	8			// pic start
+#define BALLUSTEP	3			// tx it moves across
+#define BALLVSTEP	2			// tx it moves down
+#define BALLTIME	(TickBase*10)
+#define BALLTEX		(128*128)
+
+#define BALLTEXTX	((320-(sizeof(STR_COPYRIGHT1)-1)*8)/2)
+#define BALLTEXTY	178
+#define BALLTEXTCOLOR	15
+
+memptr		ballseg;			// pic
+unsigned	ballrow[BALLRY];	// offset
+int			balllen[BALLRY];	// pixels
+
+static	unsigned	bl_src,bl_dst,bl_cnt,bl_up,bl_base,bl_seg;
+
+
 /*
 ==================
 =
-= Victory
+= BallSetup
 =
 ==================
 */
 
-void Victory (void)
+boolean BallSetup (void)
 {
-#ifndef SPEARDEMO
-	long	sec;
-	int i,min,kr,sr,tr,x;
-	char tempstr[8];
+	byte		far *ball,far *pic;
+	unsigned	far *dest;
+	int			i,x,y,du,dv;
+	unsigned	size;
+	double		fx,fy,r,k;
 
-#define RATIOX	6
-#define RATIOY	14
-#define TIMEX	14
-#define TIMEY	8
+	// determines pixels in 1/4 rows
 
-
-#ifdef SPEAR
-	StartCPMusic (XTHEEND_MUS);
-
-	CA_CacheGrChunk(BJCOLLAPSE1PIC);
-	CA_CacheGrChunk(BJCOLLAPSE2PIC);
-	CA_CacheGrChunk(BJCOLLAPSE3PIC);
-	CA_CacheGrChunk(BJCOLLAPSE4PIC);
-
-	VWB_Bar(0,0,320,200,VIEWCOLOR);
-	VWB_DrawPic (124,44,BJCOLLAPSE1PIC);
-	VW_UpdateScreen ();
-	VW_FadeIn ();
-	VW_WaitVBL(2*70);
-	VWB_DrawPic (124,44,BJCOLLAPSE2PIC);
-	VW_UpdateScreen ();
-	VW_WaitVBL(105);
-	VWB_DrawPic (124,44,BJCOLLAPSE3PIC);
-	VW_UpdateScreen ();
-	VW_WaitVBL(105);
-	VWB_DrawPic (124,44,BJCOLLAPSE4PIC);
-	VW_UpdateScreen ();
-	VW_WaitVBL(3*70);
-
-	UNCACHEGRCHUNK(BJCOLLAPSE1PIC);
-	UNCACHEGRCHUNK(BJCOLLAPSE2PIC);
-	UNCACHEGRCHUNK(BJCOLLAPSE3PIC);
-	UNCACHEGRCHUNK(BJCOLLAPSE4PIC);
-	VL_FadeOut (0,255,0,17,17,5);
-#endif
-
-	StartCPMusic (URAHERO_MUS);
-	ClearSplitVWB ();
-	CacheLump(LEVELEND_LUMP_START,LEVELEND_LUMP_END);
-	CA_CacheGrChunk(STARTFONT);
-
-#ifndef SPEAR
-	CA_CacheGrChunk(C_TIMECODEPIC);
-#endif
-
-
-	VWB_Bar (0,0,320,200-STATUSLINES,0);
-#ifdef JAPAN
-#ifndef JAPDEMO
-	CA_CacheGrChunk(C_ENDRATIOSPIC);
-	VWB_DrawPic(0,0,C_ENDRATIOSPIC);
-	UNCACHEGRCHUNK(C_ENDRATIOSPIC);
-#endif
-#else
-	Write(18,2,STR_YOUWIN);
-
-	Write(TIMEX,TIMEY-2,STR_TOTALTIME);
-
-	Write(12,RATIOY-2,"averages");
-
-	#ifdef SPANISH
-	Write(RATIOX+2,  RATIOY,      STR_RATKILL);
-	Write(RATIOX+2,  RATIOY+2,  STR_RATSECRET);
-	Write(RATIOX+2,  RATIOY+4,STR_RATTREASURE);
-	#else
-	Write(RATIOX+8,RATIOY,      STR_RATKILL);
-	Write(RATIOX+4,RATIOY+2,  STR_RATSECRET);
-	Write(RATIOX,  RATIOY+4,STR_RATTREASURE);
-	#endif
-
-#endif
-
-#ifndef JAPDEMO
-	VWB_DrawPic (8,4,L_BJWINSPIC);
-#endif
-
-
-#ifndef SPEAR
-	for (kr = sr = tr = sec = i = 0;i < 8;i++)
-#else
-	for (kr = sr = tr = sec = i = 0;i < 20;i++)
-#endif
+	size = BALLTEX;
+	for (y = 0;y < BALLRY;y++)
 	{
-		sec += LevelRatios[i].time;
-		kr += LevelRatios[i].kill;
-		sr += LevelRatios[i].secret;
-		tr += LevelRatios[i].treasure;
+		fy = (y+0.5)*BALLRX/BALLRY;
+		for (x = 0;(x+0.5)*(x+0.5)+fy*fy < (double)BALLRX*BALLRX;x++)
+			;
+		balllen[y] = x;
+		ballrow[y] = size;
+		size += x*2;
 	}
 
-#ifndef SPEAR
-	kr /= 8;
-	sr /= 8;
-	tr /= 8;
-#else
-	kr /= 14;
-	sr /= 14;
-	tr /= 14;
-#endif
-
-	min = sec/60;
-	sec %= 60;
-
-	if (min > 99)
-		min = sec = 99;
-
-	i = TIMEX*8+1;
-	VWB_DrawPic(i,TIMEY*8,L_NUM0PIC+(min/10));
-	i += 2*8;
-	VWB_DrawPic(i,TIMEY*8,L_NUM0PIC+(min%10));
-	i += 2*8;
-	Write(i/8,TIMEY,":");
-	i += 1*8;
-	VWB_DrawPic(i,TIMEY*8,L_NUM0PIC+(sec/10));
-	i += 2*8;
-	VWB_DrawPic(i,TIMEY*8,L_NUM0PIC+(sec%10));
-	VW_UpdateScreen ();
-
-	itoa(kr,tempstr,10);
-	x=RATIOX+24-strlen(tempstr)*2;
-	Write(x,RATIOY,tempstr);
-
-	itoa(sr,tempstr,10);
-	x=RATIOX+24-strlen(tempstr)*2;
-	Write(x,RATIOY+2,tempstr);
-
-	itoa(tr,tempstr,10);
-	x=RATIOX+24-strlen(tempstr)*2;
-	Write(x,RATIOY+4,tempstr);
-
-
-#ifndef SPANISH
-#ifndef UPLOAD
-#ifndef SPEAR
-	//
-	// TOTAL TIME VERIFICATION CODE
-	//
-	if (gamestate.difficulty>=gd_medium)
+	MM_BombOnError (false);
+	MM_GetPtr (&ballseg,size);
+	MM_BombOnError (true);
+	if (mmerror)
 	{
-		VWB_DrawPic (30*8,TIMEY*8,C_TIMECODEPIC);
-		fontnumber = 0;
-		fontcolor = READHCOLOR;
-		PrintX = 30*8-3;
-		PrintY = TIMEY*8+8;
-		PrintX+=4;
-		tempstr[0] = (((min/10)^(min%10))^0xa)+'A';
-		tempstr[1] = (((sec/10)^(sec%10))^0xa)+'A';
-		tempstr[2] = (tempstr[0]^tempstr[1])+'A';
-		tempstr[3] = 0;
-		US_Print(tempstr);
+		mmerror = false;
+		return false;
 	}
-#endif
-#endif
-#endif
+	MM_SetLock (&ballseg,true);
+	ball = (byte far *)ballseg;
 
+	// copy out of 4 planes
+	CA_CacheGrChunk (PG13PIC);
+	pic = (byte far *)grsegs[PG13PIC];
+	for (i = 0;i < 4;i++)
+		for (y = 0;y < 128;y++)
+			for (x = 0;x < 32;x++)
+				ball[y*128+x*4+i] = *pic++;
+	UNCACHEGRCHUNK (PG13PIC);
 
-	fontnumber = 1;
+	for (y = 0;y < BALLRY;y++)
+	{
+		fy = (y+0.5)*BALLRX/BALLRY;
+		dest = (unsigned far *)(ball + ballrow[y]);
+		for (x = 0;x < balllen[y];x++)
+		{
+			fx = x+0.5;
+			r = sqrt(fx*fx+fy*fy);
+			k = asin(r/BALLRX)*128.0/PI/r;
+			du = fx*k;
+			dv = fy*k;
+			*dest++ = dv*256+du;
+		}
+	}
 
-	VW_UpdateScreen ();
-	VW_FadeIn ();
-
-	IN_Ack();
-
-	#ifndef SPEAR
-	if (Keyboard[sc_P] && MS_CheckParm("goobers"))
-		PicturePause();
-	#endif
-
-	VW_FadeOut ();
-
-#ifndef SPEAR
-	UNCACHEGRCHUNK(C_TIMECODEPIC);
-#endif
-	UnCacheLump(LEVELEND_LUMP_START,LEVELEND_LUMP_END);
-
-#ifndef SPEAR
-	EndText();
-#else
-	EndSpear();
-#endif
-
-#endif // SPEARDEMO
+	return true;
 }
 
 
-//==========================================================================
+/*
+==================
+=
+= BallDraw
+=
+==================
+*/
 
-#ifndef JAPAN
+void BallDraw (unsigned base)
+{
+	int			y,x0,len,plane;
+	unsigned	row;
+	byte		mask;
+
+	bl_base = base;
+	bl_seg = (unsigned)ballseg;
+
+	for (plane = 0;plane < 4;plane++)
+	{
+		mask = 1<<plane;
+		VGAMAPMASK(mask);
+
+		for (y = 0;y < BALLRY;y++)
+		{
+			len = balllen[y];
+			row = bufferofs + ylookup[BALLY+y];
+			bl_up = (y*2+1)*SCREENBWIDE;
+
+			x0 = (plane-BALLX)&3;
+			if (x0 < len)
+			{
+				bl_cnt = (len-x0+3)>>2;
+				bl_src = ballrow[y] + x0*2;
+				bl_dst = row + ((BALLX+x0)>>2);
+
+asm	push	si
+asm	push	di
+asm	push	bp
+asm	push	ds
+asm	mov	es,[screenseg]
+asm	mov	si,[bl_src]
+asm	mov	di,[bl_dst]
+asm	mov	cx,[bl_cnt]
+asm	mov	dx,[bl_up]
+asm	mov	bp,[bl_base]
+asm	mov	ds,[bl_seg]
+
+bright:
+asm	mov	ax,[si]
+asm	mov	bx,bp
+asm	add	bx,ax
+asm	and	bx,0x7f7f
+asm	shl	bl,1
+asm	shr	bx,1
+asm	mov	bl,[bx]
+asm	mov	es:[di],bl
+asm	mov	bx,bp
+asm	sub	bx,ax
+asm	xor	ah,ah
+asm	add	bx,ax
+asm	add	bx,ax
+asm	and	bx,0x7f7f
+asm	shl	bl,1
+asm	shr	bx,1
+asm	mov	bl,[bx]
+asm	sub	di,dx
+asm	mov	es:[di],bl
+asm	add	di,dx
+asm	add	si,8
+asm	inc	di
+asm	loop	bright
+
+asm	pop	ds
+asm	pop	bp
+asm	pop	di
+asm	pop	si
+			}
+			x0 = (BALLX-1-plane)&3;
+			if (x0 < len)
+			{
+				bl_cnt = (len-x0+3)>>2;
+				bl_src = ballrow[y] + x0*2;
+				bl_dst = row + ((BALLX-1-x0)>>2);
+
+asm	push	si
+asm	push	di
+asm	push	bp
+asm	push	ds
+asm	mov	es,[screenseg]
+asm	mov	si,[bl_src]
+asm	mov	di,[bl_dst]
+asm	mov	cx,[bl_cnt]
+asm	mov	dx,[bl_up]
+asm	mov	bp,[bl_base]
+asm	mov	ds,[bl_seg]
+
+bleft:
+asm	mov	ax,[si]
+asm	mov	bx,bp
+asm	sub	bx,ax
+asm	and	bx,0x7f7f
+asm	shl	bl,1
+asm	shr	bx,1
+asm	mov	bl,[bx]
+asm	sub	di,dx
+asm	mov	es:[di],bl
+asm	add	di,dx
+asm	mov	bx,bp
+asm	add	bx,ax
+asm	xor	ah,ah
+asm	sub	bx,ax
+asm	sub	bx,ax
+asm	and	bx,0x7f7f
+asm	shl	bl,1
+asm	shr	bx,1
+asm	mov	bl,[bx]
+asm	mov	es:[di],bl
+asm	add	si,8
+asm	dec	di
+asm	loop	bleft
+
+asm	pop	ds
+asm	pop	bp
+asm	pop	di
+asm	pop	si
+			}
+		}
+	}
+
+	VGAMAPMASK(15);
+}
+
+
+/*
+==================
+=
+= BallPrint
+=
+==================
+*/
+
+void BallPrint (char *string,int x,int y)
+{
+	char	letter[2];
+	word	width,height;
+
+	letter[1] = 0;
+	py = y;
+	while (*string)
+	{
+		letter[0] = *string++;
+		if (letter[0] != ' ')
+		{
+			VW_MeasurePropString (letter,&width,&height);
+			px = x + (9-(int)width)/2;
+			VWB_DrawPropString (letter);
+		}
+		x += 8;
+	}
+}
+
+
+/*
+==================
+=
+= DrawCopyright
+=
+==================
+*/
+
+void DrawCopyright (void)
+{
+	CA_CacheGrChunk (STARTFONT);
+	fontnumber = 0;
+	SETFONTCOLOR (BALLTEXTCOLOR,0);
+	BallPrint (STR_COPYRIGHT1,BALLTEXTX,BALLTEXTY);
+	BallPrint (STR_COPYRIGHT2,BALLTEXTX,BALLTEXTY+10);
+}
+
+
 /*
 ==================
 =
@@ -309,15 +383,58 @@ void Victory (void)
 
 void PG13 (void)
 {
+	unsigned	oldbuffer,olddisplay;
+	long		start,frame;
+
 	VW_FadeOut();
 
-	CA_CacheScreen (PG13PIC);
-	VW_UpdateScreen ();
+	if (!BallSetup ())
+		return;
+
+	oldbuffer = bufferofs;
+	olddisplay = displayofs;
+
+	bufferofs = PAGE1START;
+	VL_Bar (0,0,320,200,0);
+	bufferofs = PAGE2START;
+	VL_Bar (0,0,320,200,0);
+	bufferofs = PAGE3START;
+	VL_Bar (0,0,320,200,0);
+
+	for (bufferofs = PAGE1START;bufferofs <= PAGE3START;bufferofs += SCREENSIZE)
+		DrawCopyright ();
+
+	bufferofs = PAGE1START;
+
+	BallDraw (BALLSTART*256+BALLSTART);
+	displayofs = bufferofs;
+	VW_SetCRTC (displayofs);
+	VW_WaitVBL (1);
 	VW_FadeIn();
 
-	IN_UserInput(TickBase*7);
+	IN_StartAck ();
+	start = TimeCount;
+	while (TimeCount-start < BALLTIME && !IN_CheckAck ())
+	{
+		frame = (TimeCount-start)*BALLFPS/TickBase;
+		bufferofs += SCREENSIZE;
+		if (bufferofs > PAGE3START)
+			bufferofs = PAGE1START;
+		BallDraw ((unsigned)(((BALLSTART+frame*BALLVSTEP)&127)*256
+			+ ((BALLSTART+frame*BALLUSTEP)&127)));
+
+		displayofs = bufferofs;
+		VW_SetCRTC (displayofs);
+		VW_WaitVBL (1);
+	}
 
 	VW_FadeOut ();
+
+	bufferofs = oldbuffer;
+	displayofs = olddisplay;
+	VW_SetScreen (displayofs,0);
+
+	MM_FreePtr (&ballseg);
 }
 #endif
 
@@ -382,25 +499,326 @@ void Write(int x,int y,char *string)
 }
 
 
-//
-// Breathe Mr. BJ!!!
-//
-void BJ_Breathe(void)
+/*
+=============================================================================
+
+						JAGUAR INTERMISSION
+
+=============================================================================
+*/
+
+#define JI_BJX			208	// x offset for bj's picture
+#define JI_BJY			10	// y offset for bj's picture
+#define JI_WORDX		20	// x offset for words
+#define JI_NUMX			130 // x off for nums
+#define JI_TIMEX		100 // x time offset
+#define JI_RATIOX		214 // x ratio offset
+#define JI_MISSIONY		10 // y mission offset
+#define JI_FLOORY		30 // y floor offset
+#define JI_TIMEY		60 // y time offset
+#define JI_PARY			80 // y par offset
+#define JI_ENEMYY		110 // y enemy offset
+#define JI_TREASUREY	130 // y tres offset
+#define JI_SECRETY		150 // y secret offset
+#define JI_PERFECTX		110 // x perfect offset
+#define JI_PERFECTY		178 // y perfect offset
+#define JI_BJTICS		35 // bj breathing tics
+
+#define JI_SOLID		256 // solid color
+#define JI_TRANS		255 // transparent color
+#define JI_DrawPic(x,y,c)	JI_DrawPicT(x,y,c,JI_TRANS)
+
+int	ji_pics[] = {I_MISSIONPIC,I_FLOORPIC,I_TIMEPIC,I_PARPIC,
+				 I_ENEMYPIC,I_TREASUREPIC,I_SECRETPIC,I_PERFECTPIC};
+#define JI_NUMPICS	(sizeof(ji_pics)/sizeof(ji_pics[0]))
+
+
+unsigned	ji_backpage;
+int			ji_bjframe;
+
+
+/*
+==================
+=
+= JI_DrawPic
+=
+==================
+*/
+
+void JI_DrawPicT (int x, int y, int chunknum, int trans)
 {
-	static int which=0,max=10;
-	int pics[2]={L_GUYPIC,L_GUY2PIC};
+	int			picnum = chunknum - STARTPICS;
+	int			width,height,wide,plane,py,i;
+	byte		far *source,far *screen;
+	byte		mask;
 
+	width = pictable[picnum].width;
+	height = pictable[picnum].height;
+	if (y >= 200 || y+height <= 0)
+		return;
+	VW_MarkUpdateBlock (x,y < 0 ? 0 : y,x+width-1,y+height > 200 ? 199 : y+height-1);
 
-	if (TimeCount>max)
+	source = grsegs[chunknum];
+	wide = width>>2;
+
+	for (plane=0;plane<4;plane++)
 	{
-		which^=1;
-		VWB_DrawPic(0,16,pics[which]);
-		VW_UpdateScreen();
-		TimeCount=0;
-		max=35;
+		mask = 1<<((x+plane)&3);
+		VGAMAPMASK(mask);
+
+		for (py=0;py<height;py++,source+=wide)
+		{
+			if (y+py < 0 || y+py >= 200)		// off the top or bottom
+				continue;
+			screen = MK_FP(SCREENSEG,bufferofs+ylookup[y+py]+((x+plane)>>2));
+			for (i=0;i<wide;i++)
+				if (source[i] != trans)
+					screen[i] = source[i];
+		}
 	}
+
+	VGAMAPMASK(15);
 }
 
+
+/*
+==================
+=
+= JI_Erase
+=
+==================
+*/
+
+void JI_Erase (int x, int y, int width, int height)
+{
+	unsigned	start,end,offset;
+
+	if (y < 0)
+	{
+		height += y;
+		y = 0;
+	}
+	if (y+height > 200)
+		height = 200-y;
+	if (height <= 0)
+		return;
+
+	start = x>>2;
+	end = (x+width-1)>>2;
+	offset = ylookup[y]+start;
+
+	VL_ScreenToScreen (ji_backpage+offset,bufferofs+offset,end-start+1,height);
+	VW_MarkUpdateBlock (start*4,y,end*4+3,y+height-1);
+}
+
+
+/*
+==================
+=
+= JI_Frame
+=
+==================
+*/
+
+boolean JI_Frame (void)
+{
+	int	frame;
+
+	if (ji_bjframe != 2)
+	{
+		frame = (int)((TimeCount/JI_BJTICS)&1);
+		if (frame != ji_bjframe)
+		{
+			ji_bjframe = frame;
+			JI_DrawPicT (JI_BJX,JI_BJY,frame ? L_GUY2PIC : L_GUYPIC,JI_SOLID);
+		}
+	}
+
+	VW_UpdateScreen ();
+	return IN_CheckAck ();
+}
+
+
+/*
+==================
+=
+= JI_DrawNumber
+=
+= Draws a mission or floor number
+=
+==================
+*/
+
+void JI_DrawNumber (int x, int y, int number)
+{
+	if (number >= 10)
+	{
+		JI_DrawPic (x,y,L_NUM0PIC+(number/10)%10);
+		x += 16;
+	}
+	JI_DrawPic (x,y,L_NUM0PIC+number%10);
+}
+
+
+/*
+==================
+=
+= JI_DrawTime
+=
+==================
+*/
+
+void JI_DrawTime (int y, long seconds)
+{
+	int	min,sec;
+
+	if (seconds > 99*60+59)
+		seconds = 99*60+59;
+	min = (int)(seconds/60);
+	sec = (int)(seconds%60);
+
+	JI_DrawPic (JI_TIMEX,y,L_NUM0PIC+min/10);
+	JI_DrawPic (JI_TIMEX+16,y,L_NUM0PIC+min%10);
+	JI_DrawPic (JI_TIMEX+32,y,L_COLONPIC);
+	JI_DrawPic (JI_TIMEX+44,y,L_NUM0PIC+sec/10);
+	JI_DrawPic (JI_TIMEX+60,y,L_NUM0PIC+sec%10);
+}
+
+
+/*
+==================
+=
+= JI_DrawRatio
+=
+==================
+*/
+
+void JI_DrawRatio (int y, int ratio)
+{
+	JI_Erase (JI_RATIOX,y,64,16);
+
+	if (ratio/100)
+		JI_DrawPic (JI_RATIOX,y,L_NUM0PIC+ratio/100);
+	if (ratio/100 || (ratio/10)%10)
+		JI_DrawPic (JI_RATIOX+16,y,L_NUM0PIC+(ratio/10)%10);
+	JI_DrawPic (JI_RATIOX+32,y,L_NUM0PIC+ratio%10);
+	JI_DrawPic (JI_RATIOX+48,y,L_PERCENTPIC);
+}
+
+
+/*
+==================
+=
+= JI_CountRatio
+=
+==================
+*/
+
+boolean JI_CountRatio (int y, int ratio)
+{
+	long	start;
+	int		shown,step;
+
+	start = TimeCount;
+	shown = -1;
+	do
+	{
+		step = (int)((TimeCount-start)*6/7);
+		if (step > ratio)
+			step = ratio;
+		if (step != shown)
+		{
+			JI_DrawRatio (y,step);
+			shown = step;
+		}
+		if (JI_Frame ())
+			return true;
+	} while (shown < ratio);
+
+	return false;
+}
+
+
+/*
+==================
+=
+= JI_Slide
+=
+==================
+*/
+
+boolean JI_Slide (int pic, int from, int to, int speed, int number)
+{
+	int		width,y,lasty,moved;
+
+	width = pictable[pic-STARTPICS].width;
+	if (number)
+		width = JI_NUMX+32-JI_WORDX;		// the number moves
+
+	TimeCount = 0;
+	lasty = from;
+	JI_DrawPic (JI_WORDX,from,pic);
+	if (number)
+		JI_DrawNumber (JI_NUMX,from,number);
+
+	do
+	{
+		moved = (int)(TimeCount*6/7)*speed;
+		if (from < to)
+			y = from+moved > to ? to : from+moved;
+		else
+			y = from-moved < to ? to : from-moved;
+
+		if (y != lasty)
+		{
+			JI_Erase (JI_WORDX,lasty,width,16);
+			JI_DrawPic (JI_WORDX,y,pic);
+			if (number)
+				JI_DrawNumber (JI_NUMX,y,number);
+			lasty = y;
+		}
+
+		if (JI_Frame ())
+			return true;
+	} while (y != to);
+
+	return false;
+}
+
+
+/*
+==================
+=
+= JI_Ratio
+=
+==================
+*/
+
+boolean JI_Ratio (int y, int pic, int ratio)
+{
+	if (JI_Slide (pic,200,y,2,0))
+		return true;
+	SD_PlaySound (BONUS1SND);
+	if (JI_CountRatio (y,ratio))
+		return true;
+	SD_PlaySound (BONUS1SND);
+	return false;
+}
+
+#define JI_MISSION	(gamestate.episode+1)
+#define JI_FLOOR	(gamestate.mapon+1)
+
+int JI_MapMission (void)		// for the automap
+{
+	return JI_MISSION;
+}
+
+int JI_MapFloor (void)
+{
+	return JI_FLOOR;
+}
+
+#define JI_RATIOMAPS	8		// maps that count toward the end ratios
 
 
 /*
@@ -432,10 +850,9 @@ void LevelCompleted (void)
 			char timestr[6];
 			} times;
 
-	int	x,i,min,sec,ratio,kr,sr,tr;
+	int		i,kr,sr,tr,mission,floornum;
 	unsigned	temp;
-	char tempstr[10];
-	long bonus,timeleft=0;
+	long	sec,par;
 	times parTimes[]=
 	{
 #ifndef SPEAR
@@ -552,347 +969,145 @@ void LevelCompleted (void)
 
 
 	CacheLump(LEVELEND_LUMP_START,LEVELEND_LUMP_END);
+	for (i=0;i<JI_NUMPICS;i++)
+		CA_CacheGrChunk (ji_pics[i]);
 	ClearSplitVWB ();			// set up for double buffering in split screen
-	VWB_Bar (0,0,320,200-STATUSLINES,0);
 	StartCPMusic(ENDLEVEL_MUS);
 
-//
-// do the intermission
-//
 	IN_ClearKeysDown();
 	IN_StartAck();
 
-#ifdef JAPAN
-	CA_CacheGrChunk(C_INTERMISSIONPIC);
-	VWB_DrawPic(0,0,C_INTERMISSIONPIC);
-	UNCACHEGRCHUNK(C_INTERMISSIONPIC);
-#endif
-	VWB_DrawPic(0,16,L_GUYPIC);
-
-#ifndef SPEAR
-	if (mapon<8)
-#else
-	if (mapon != 4 &&
-		mapon != 9 &&
-		mapon != 15 &&
-		mapon < 17)
-#endif
-	{
-#ifndef JAPAN
-	 #ifdef SPANISH
-	 Write(14,2,"piso\ncompletado");
-	 #else
-	 Write(14,2,"floor\ncompleted");
-	 #endif
-
-	 Write(14,7,STR_BONUS"     0");
-	 Write(16,10,STR_TIME);
-	 Write(16,12,STR_PAR);
-
-	 #ifdef SPANISH
-	 Write(11,14,    STR_RAT2KILL);
-	 Write(11,16,  STR_RAT2SECRET);
-	 Write(11,18,STR_RAT2TREASURE);
-	 #else
-	 Write(9,14,    STR_RAT2KILL);
-	 Write(5,16,  STR_RAT2SECRET);
-	 Write(1,18,STR_RAT2TREASURE);
-	 #endif
-
-	 Write(26,2,itoa(gamestate.mapon+1,tempstr,10));
-#endif
-
-	 #ifdef SPANISH
-	 Write(30,12,parTimes[gamestate.episode*10+mapon].timestr);
-	 #else
-	 Write(26,12,parTimes[gamestate.episode*10+mapon].timestr);
-	 #endif
-
-	 //
-	 // PRINT TIME
-	 //
-	 sec=gamestate.TimeCount/70;
-
-	 if (sec > 99*60)		// 99 minutes max
-	   sec = 99*60;
-
-	 if (gamestate.TimeCount<parTimes[gamestate.episode*10+mapon].time*4200)
-		timeleft=(parTimes[gamestate.episode*10+mapon].time*4200)/70-sec;
-
-	 min=sec/60;
-	 sec%=60;
-
-	 #ifdef SPANISH
-	 i=30*8;
-	 #else
-	 i=26*8;
-	 #endif
-	 VWB_DrawPic(i,10*8,L_NUM0PIC+(min/10));
-	 i+=2*8;
-	 VWB_DrawPic(i,10*8,L_NUM0PIC+(min%10));
-	 i+=2*8;
-	 Write(i/8,10,":");
-	 i+=1*8;
-	 VWB_DrawPic(i,10*8,L_NUM0PIC+(sec/10));
-	 i+=2*8;
-	 VWB_DrawPic(i,10*8,L_NUM0PIC+(sec%10));
-
-	 VW_UpdateScreen ();
-	 VW_FadeIn ();
-
-
-	 //
-	 // FIGURE RATIOS OUT BEFOREHAND
-	 //
-	 kr = sr = tr = 0;
-	 if (gamestate.killtotal)
+//
+// figure everything out beforehand
+//
+	kr = sr = tr = 100;			// nothing to count is 100%
+	if (gamestate.killtotal)
 		kr=(gamestate.killcount*100)/gamestate.killtotal;
-	 if (gamestate.secrettotal)
+	if (gamestate.secrettotal)
 		sr=(gamestate.secretcount*100)/gamestate.secrettotal;
-	 if (gamestate.treasuretotal)
+	if (gamestate.treasuretotal)
 		tr=(gamestate.treasurecount*100)/gamestate.treasuretotal;
 
+	sec = gamestate.TimeCount/70;
+	if (sec > 99*60+59)
+		sec = 99*60+59;
+	par = (long)(parTimes[gamestate.episode*10+mapon].time*60);
+	mission = JI_MISSION;
+	floornum = JI_FLOOR;
 
-	 //
-	 // PRINT TIME BONUS
-	 //
-	 bonus=timeleft*PAR_AMOUNT;
-	 if (bonus)
-	 {
-	  for (i=0;i<=timeleft;i++)
-	  {
-	   ltoa((long)i*PAR_AMOUNT,tempstr,10);
-	   x=36-strlen(tempstr)*2;
-	   Write(x,7,tempstr);
-	   if (!(i%(PAR_AMOUNT/10)))
-		 SD_PlaySound(ENDBONUS1SND);
-	   VW_UpdateScreen();
-	   while(SD_SoundPlaying())
-		 BJ_Breathe();
-	   if (IN_CheckAck())
-		 goto done;
-	  }
+//
+// copy to the screen with the background in a page
+//
+	ji_backpage = screenloc[0];
+	for (i=0;i<3;i++)
+		if (screenloc[i] != bufferofs && screenloc[i] != displayofs)
+			ji_backpage = screenloc[i];
 
-	  VW_UpdateScreen();
-	  SD_PlaySound(ENDBONUS2SND);
-	  while(SD_SoundPlaying())
-		BJ_Breathe();
-	 }
+	temp = bufferofs;
+	bufferofs = ji_backpage;
+	CA_CacheScreen (I_BACKGROUNDPIC);
+	bufferofs = temp;
+	VL_ScreenToScreen (ji_backpage,bufferofs,SCREENBWIDE,200);
+	VW_MarkUpdateBlock (0,0,319,199);
 
+	ji_bjframe = 0;
+	JI_DrawPicT (JI_BJX,JI_BJY,L_GUYPIC,JI_SOLID);
+	VW_UpdateScreen ();
+	VW_FadeIn ();
 
-	 #ifdef SPANISH
-	 #define RATIOXX		33
-	 #else
-	 #define RATIOXX		37
-	 #endif
-	 //
-	 // KILL RATIO
-	 //
-	 ratio=kr;
-	 for (i=0;i<=ratio;i++)
-	 {
-	  itoa(i,tempstr,10);
-	  x=RATIOXX-strlen(tempstr)*2;
-	  Write(x,14,tempstr);
-	  if (!(i%10))
-		SD_PlaySound(ENDBONUS1SND);
-	  VW_UpdateScreen ();
-	  while(SD_SoundPlaying())
-		BJ_Breathe();
-
-	  if (IN_CheckAck())
-		goto done;
-	 }
-	 if (ratio==100)
-	 {
-	   VW_WaitVBL(VBLWAIT);
-	   SD_StopSound();
-	   bonus+=PERCENT100AMT;
-	   ltoa(bonus,tempstr,10);
-	   x=(RATIOXX-1)-strlen(tempstr)*2;
-	   Write(x,7,tempstr);
-	   VW_UpdateScreen();
-	   SD_PlaySound(PERCENT100SND);
-	 }
-	 else
-	 if (!ratio)
-	 {
-	   VW_WaitVBL(VBLWAIT);
-	   SD_StopSound();
-	   SD_PlaySound(NOBONUSSND);
-	 }
-	 else
-	 SD_PlaySound(ENDBONUS2SND);
-
-	 VW_UpdateScreen();
-	 while(SD_SoundPlaying())
-	   BJ_Breathe();
-
-
-	 //
-	 // SECRET RATIO
-	 //
-	 ratio=sr;
-	 for (i=0;i<=ratio;i++)
-	 {
-	  itoa(i,tempstr,10);
-	  x=RATIOXX-strlen(tempstr)*2;
-	  Write(x,16,tempstr);
-	  if (!(i%10))
-		SD_PlaySound(ENDBONUS1SND);
-	  VW_UpdateScreen ();
-	  while(SD_SoundPlaying())
-		BJ_Breathe();
-	  BJ_Breathe();
-
-	  if (IN_CheckAck())
-		goto done;
-	 }
-	 if (ratio==100)
-	 {
-	   VW_WaitVBL(VBLWAIT);
-	   SD_StopSound();
-	   bonus+=PERCENT100AMT;
-	   ltoa(bonus,tempstr,10);
-	   x=(RATIOXX-1)-strlen(tempstr)*2;
-	   Write(x,7,tempstr);
-	   VW_UpdateScreen();
-	   SD_PlaySound(PERCENT100SND);
-	 }
-	 else
-	 if (!ratio)
-	 {
-	   VW_WaitVBL(VBLWAIT);
-	   SD_StopSound();
-	   SD_PlaySound(NOBONUSSND);
-	 }
-	 else
-	   SD_PlaySound(ENDBONUS2SND);
-	 VW_UpdateScreen();
-	 while(SD_SoundPlaying())
-	   BJ_Breathe();
-
-
-	 //
-	 // TREASURE RATIO
-	 //
-	 ratio=tr;
-	 for (i=0;i<=ratio;i++)
-	 {
-	  itoa(i,tempstr,10);
-	  x=RATIOXX-strlen(tempstr)*2;
-	  Write(x,18,tempstr);
-	  if (!(i%10))
-		SD_PlaySound(ENDBONUS1SND);
-	  VW_UpdateScreen ();
-	  while(SD_SoundPlaying())
-		BJ_Breathe();
-	  if (IN_CheckAck())
-		goto done;
-	 }
-	 if (ratio==100)
-	 {
-	   VW_WaitVBL(VBLWAIT);
-	   SD_StopSound();
-	   bonus+=PERCENT100AMT;
-	   ltoa(bonus,tempstr,10);
-	   x=(RATIOXX-1)-strlen(tempstr)*2;
-	   Write(x,7,tempstr);
-	   VW_UpdateScreen();
-	   SD_PlaySound(PERCENT100SND);
-	 }
-	 else
-	 if (!ratio)
-	 {
-	   VW_WaitVBL(VBLWAIT);
-	   SD_StopSound();
-	   SD_PlaySound(NOBONUSSND);
-	 }
-	 else
-	 SD_PlaySound(ENDBONUS2SND);
-	 VW_UpdateScreen();
-	 while(SD_SoundPlaying())
-	   BJ_Breathe();
-
-
-	 //
-	 // JUMP STRAIGHT HERE IF KEY PRESSED
-	 //
-	 done:
-
-	 itoa(kr,tempstr,10);
-	 x=RATIOXX-strlen(tempstr)*2;
-	 Write(x,14,tempstr);
-
-	 itoa(sr,tempstr,10);
-	 x=RATIOXX-strlen(tempstr)*2;
-	 Write(x,16,tempstr);
-
-	 itoa(tr,tempstr,10);
-	 x=RATIOXX-strlen(tempstr)*2;
-	 Write(x,18,tempstr);
-
-	 bonus=(long)timeleft*PAR_AMOUNT+
-		   (PERCENT100AMT*(kr==100))+
-		   (PERCENT100AMT*(sr==100))+
-		   (PERCENT100AMT*(tr==100));
-
-	 GivePoints(bonus);
-	 ltoa(bonus,tempstr,10);
-	 x=36-strlen(tempstr)*2;
-	 Write(x,7,tempstr);
-
-	 //
-	 // SAVE RATIO INFORMATION FOR ENDGAME
-	 //
-	 LevelRatios[mapon].kill=kr;
-	 LevelRatios[mapon].secret=sr;
-	 LevelRatios[mapon].treasure=tr;
-	 LevelRatios[mapon].time=min*60+sec;
-	}
-	else
+//
+// the tally
+//
+	if (floornum)
 	{
-#ifdef SPEAR
-#ifndef SPEARDEMO
-	  switch(mapon)
-	  {
-	   case 4: Write(14,4," trans\n"
-						  " grosse\n"
-						  STR_DEFEATED); break;
-	   case 9: Write(14,4,"barnacle\n"
-						  "wilhelm\n"
-						  STR_DEFEATED); break;
-	   case 15: Write(14,4,"ubermutant\n"
-						   STR_DEFEATED); break;
-	   case 17: Write(14,4," death\n"
-						   " knight\n"
-						   STR_DEFEATED); break;
-	   case 18: Write(13,4,"secret tunnel\n"
-						   "    area\n"
-						   "  completed!"); break;
-	   case 19: Write(13,4,"secret castle\n"
-						   "    area\n"
-						   "  completed!"); break;
-	  }
-#endif
-#else
-	  Write(14,4,"secret floor\n completed!");
-#endif
-
-	  Write(10,16,"15000 bonus!");
-
-	  VW_UpdateScreen();
-	  VW_FadeIn();
-
-	  GivePoints(15000);
+		if (JI_Slide (I_FLOORPIC,0,JI_FLOORY,1,floornum))
+			goto done;
+		SD_PlaySound (BONUS1SND);
 	}
 
-	VW_UpdateScreen();
+	if (JI_Slide (I_MISSIONPIC,0,JI_MISSIONY,1,mission))
+		goto done;
+	SD_PlaySound (BONUS1SND);
+
+	JI_DrawPic (JI_WORDX,JI_TIMEY,I_TIMEPIC);
+	JI_DrawTime (JI_TIMEY,sec);
+	if (par)
+	{
+		JI_DrawPic (JI_WORDX,JI_PARY,I_PARPIC);
+		JI_DrawTime (JI_PARY,par);
+	}
+	if (JI_Frame ())
+		goto done;
+	SD_PlaySound (BONUS1SND);
+
+	if (gamestate.killtotal && JI_Ratio (JI_ENEMYY,I_ENEMYPIC,kr))
+		goto done;
+	if (gamestate.treasuretotal && JI_Ratio (JI_TREASUREY,I_TREASUREPIC,tr))
+		goto done;
+	if (gamestate.secrettotal && JI_Ratio (JI_SECRETY,I_SECRETPIC,sr))
+		goto done;
+
+done:
+	VL_ScreenToScreen (ji_backpage,bufferofs,SCREENBWIDE,200);
+	VW_MarkUpdateBlock (0,0,319,199);
+	JI_DrawPicT (JI_BJX,JI_BJY,ji_bjframe == 1 ? L_GUY2PIC : L_GUYPIC,JI_SOLID);
+
+	if (floornum)
+	{
+		JI_DrawPic (JI_WORDX,JI_FLOORY,I_FLOORPIC);
+		JI_DrawNumber (JI_NUMX,JI_FLOORY,floornum);
+	}
+	JI_DrawPic (JI_WORDX,JI_MISSIONY,I_MISSIONPIC);
+	JI_DrawNumber (JI_NUMX,JI_MISSIONY,mission);
+	JI_DrawPic (JI_WORDX,JI_TIMEY,I_TIMEPIC);
+	JI_DrawTime (JI_TIMEY,sec);
+	if (par)
+	{
+		JI_DrawPic (JI_WORDX,JI_PARY,I_PARPIC);
+		JI_DrawTime (JI_PARY,par);
+	}
+	if (gamestate.killtotal)
+	{
+		JI_DrawPic (JI_WORDX,JI_ENEMYY,I_ENEMYPIC);
+		JI_DrawRatio (JI_ENEMYY,kr);
+	}
+	if (gamestate.treasuretotal)
+	{
+		JI_DrawPic (JI_WORDX,JI_TREASUREY,I_TREASUREPIC);
+		JI_DrawRatio (JI_TREASUREY,tr);
+	}
+	if (gamestate.secrettotal)
+	{
+		JI_DrawPic (JI_WORDX,JI_SECRETY,I_SECRETPIC);
+		JI_DrawRatio (JI_SECRETY,sr);
+	}
+
+	if (kr == 100 && sr == 100 && tr == 100)
+	{
+		ji_bjframe = 2;
+		JI_DrawPic (JI_PERFECTX,JI_PERFECTY,I_PERFECTPIC);
+		JI_DrawPicT (JI_BJX,JI_BJY,L_BJWINSPIC,JI_SOLID);
+	}
+	VW_UpdateScreen ();
+
+	for (i=0;i<JI_NUMPICS;i++)
+		UNCACHEGRCHUNK (ji_pics[i]);
+
+//
+// save ratio information for the endgame
+//
+	if (mapon < JI_RATIOMAPS)
+	{
+		LevelRatios[mapon].kill=kr;
+		LevelRatios[mapon].secret=sr;
+		LevelRatios[mapon].treasure=tr;
+		LevelRatios[mapon].time=sec;
+	}
 
 	TimeCount=0;
 	IN_StartAck();
-	while(!IN_CheckAck())
-	  BJ_Breathe();
+	while(!JI_Frame())
+		;
 
 //
 // done
@@ -971,8 +1186,8 @@ boolean PreloadUpdate(unsigned current, unsigned total)
 	w = ((long)w * current) / total;
 	if (w)
 	{
-	 VWB_Bar(WindowX + 5,WindowY + WindowH - 3,w,2,0x37); //SECONDCOLOR);
-	 VWB_Bar(WindowX + 5,WindowY + WindowH - 3,w-1,1,0x32);
+	 VWB_Bar(WindowX + 5,WindowY + WindowH - 3,w,2,0x7a); //SECONDCOLOR);
+	 VWB_Bar(WindowX + 5,WindowY + WindowH - 3,w-1,1,0x79);
 
 	}
 	VW_UpdateScreen();
@@ -1021,10 +1236,7 @@ void PreloadGraphics(void)
 void	DrawHighScores(void)
 {
 	char		buffer[16],*str,buffer1[5];
-	byte		temp,temp1,temp2,temp3;
-	word		i,j,
-				w,h,
-				x,y;
+	word		i,w,h;
 	HighScore	*s;
 
 
@@ -1039,9 +1251,8 @@ void	DrawHighScores(void)
 	CA_CacheGrChunk (C_NAMEPIC);
 
 	ClearMScreen();
-	DrawStripes(10);
 
-	VWB_DrawPic(48,0,HIGHSCORESPIC);
+	DrawMenuTitle(HIGHSCORESPIC);
 	UNCACHEGRCHUNK (HIGHSCORESPIC);
 
 	VWB_DrawPic(4*8,68,C_NAMEPIC);
@@ -1055,7 +1266,6 @@ void	DrawHighScores(void)
 #else
 	CacheLump (BACKDROP_LUMP_START,BACKDROP_LUMP_END);
 	ClearMScreen();
-	DrawStripes(10);
 	UnCacheLump (BACKDROP_LUMP_START,BACKDROP_LUMP_END);
 
 	CacheLump (HIGHSCORES_LUMP_START,HIGHSCORES_LUMP_END);
@@ -1132,36 +1342,6 @@ void	DrawHighScores(void)
 #endif
 		US_Print(buffer);
 
-		#if 0
-#ifndef UPLOAD
-#ifndef SPEAR
-		//
-		// verification #
-		//
-		if (!i)
-		{
-		 temp=(((s->score >> 28)& 0xf)^
-			  ((s->score >> 24)& 0xf))+'A';
-		 temp1=(((s->score >> 20)& 0xf)^
-			   ((s->score >> 16)& 0xf))+'A';
-		 temp2=(((s->score >> 12)& 0xf)^
-			   ((s->score >> 8)& 0xf))+'A';
-		 temp3=(((s->score >> 4)& 0xf)^
-			   ((s->score >> 0)& 0xf))+'A';
-
-		 SETFONTCOLOR(0x49,0x29);
-		 PrintX = 35*8;
-		 buffer[0]=temp;
-		 buffer[1]=temp1;
-		 buffer[2]=temp2;
-		 buffer[3]=temp3;
-		 buffer[4]=0;
-		 US_Print(buffer);
-		 SETFONTCOLOR(15,0x29);
-		}
-#endif
-#endif
-		#endif
 	}
 
 	VW_UpdateScreen ();
@@ -1213,11 +1393,6 @@ void	CheckHighScore (long score,word other)
 		}
 	}
 
-#ifdef SPEAR
-	StartCPMusic (XAWARD_MUS);
-#else
-	StartCPMusic (ROSTER_MUS);
-#endif
 	DrawHighScores ();
 
 	VW_FadeIn ();
@@ -1232,7 +1407,17 @@ void	CheckHighScore (long score,word other)
 		PrintX = 4*8;
 		backcolor = BORDCOLOR;
 		fontcolor = 15;
+
+		//
+		// keep a clean copy of the screen in the spare page
+		//
+		for (i=0;i<3;i++)
+			if (screenloc[i] != bufferofs && screenloc[i] != displayofs)
+				US_LineBack = screenloc[i];
+		VL_ScreenToScreen (bufferofs,US_LineBack,SCREENBWIDE,200);
+
 		US_LineInput(PrintX,PrintY,Scores[n].name,nil,true,MaxHighName,100);
+		US_LineBack = 0;
 #else
 		PrintX = 16;
 		fontnumber = 1;
@@ -1265,7 +1450,6 @@ void NonShareware(void)
 	VW_FadeOut();
 
 	ClearMScreen();
-	DrawStripes(10);
 
 	CA_CacheGrChunk(STARTFONT+1);
 	fontnumber = 1;

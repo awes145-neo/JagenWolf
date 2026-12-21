@@ -480,7 +480,8 @@ enum	{
 		SPR_FLAMEATK4,
 
 // extras
-		SPR_ROCKETAMMO,SPR_FUELCAN,
+		SPR_ROCKETAMMO,SPR_FUELCAN,SPR_FBOOM1,SPR_FBOOM2,
+		SPR_FBOOM3,SPR_FBOOM4,
 
 		};
 
@@ -826,7 +827,6 @@ extern	char	configname[13];
 
 
 
-void		HelpScreens (void);
 void		OrderingInfo (void);
 void		TEDDeath(void);
 void		Quit (char *error);
@@ -836,7 +836,6 @@ void		NewGame (int difficulty,int episode);
 void 		NewViewSize (int width);
 boolean 	LoadTheGame(int file,int x,int y);
 boolean		SaveTheGame(int file,int x,int y);
-void 		ShowViewSize (int width);
 void		ShutdownId (void);
 
 
@@ -935,6 +934,12 @@ extern	int			viewsize;
 // curent user input
 //
 extern	int			controlx,controly;		// range from -100 to 100
+extern	int			jagdirs;				// digital directions for Jaguar movement
+
+#define JD_UP		1
+#define JD_DOWN		2
+#define JD_LEFT		4
+#define JD_RIGHT	8
 extern	boolean		buttonstate[NUMBUTTONS];
 
 extern	boolean		demorecord,demoplayback;
@@ -953,6 +958,7 @@ void 	RemoveObj (objtype *gone);
 void 	PollControls (void);
 void 	StopMusic(void);
 void 	StartMusic(void);
+extern	char	*midisongs[];
 void	PlayLoop (void);
 void StartDamageFlash (int damage);
 void StartBonusFlash (void);
@@ -968,8 +974,9 @@ void StartBonusFlash (void);
 void IntroScreen (void);
 void PreloadGraphics(void);
 void LevelCompleted (void);
+void JI_DrawPicT (int x, int y, int chunknum, int trans);
 void	CheckHighScore (long score,word other);
-void Victory (void);
+void DrawCopyright (void);
 void ClearSplitVWB (void);
 
 
@@ -1032,6 +1039,13 @@ extern	unsigned	postwidth;
 
 
 extern	int		horizwall[],vertwall[];
+extern	byte	far amseen[MAPSIZE][MAPSIZE];
+void	Automap (void);
+int		JI_MapMission (void);
+int		JI_MapFloor (void);
+void	JB_BuildFont (void);
+void	JB_DrawString (int x, int y, char far *string);
+void	JB_FreeFont (void);
 
 extern	unsigned	pwallpos;
 
@@ -1299,7 +1313,7 @@ void SpawnHitler (int tilex, int tiley);
 =============================================================================
 */
 
-extern	char	helpfilename[],endfilename[];
+extern	char	endfilename[];
 
-extern	void	HelpScreens(void);
 extern	void	EndText(void);
+extern	void	CastScreen (void);

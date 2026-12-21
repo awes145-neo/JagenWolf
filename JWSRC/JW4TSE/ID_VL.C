@@ -807,8 +807,8 @@ void VL_MemToScreen (byte far *source, int width, int height, int x, int y)
 		screen = dest;
 		for (y=0;y<height;y++,screen+=linewidth,source+=width)
 			for (x=0;x<width;x++)
-				if ((byte)(*(source+x)) != 255)
-					_fmemcpy (screen+x,source+x,1);
+				if (source[x] != 255)
+					screen[x] = source[x];
 	}
 }
 

@@ -11,7 +11,9 @@
 	boolean			MainPresent;
 	memptr			MainMemPages[PMMaxMainMem];
 	PMBlockAttr		MainMemUsed[PMMaxMainMem];
+	boolean			MainMemDigiLock[PMMaxMainMem];	// locked for a playing sound
 	int				MainPagesAvail;
+	int			    MainMemPurge;	// purge last few blocks
 
 //	EMS specific variables
 	boolean			EMSPresent;
@@ -328,9 +330,96 @@ PM_SetMainMemPurge(int level)
 {
 	int	i;
 
+	MainMemPurge = level;
 	for (i = 0;i < PMMaxMainMem;i++)
 		if (MainMemPages[i])
 			MM_SetPurge(&MainMemPages[i],level);
+}
+
+//
+//	PML_MarkPurged() - finds free blocks and marks them free, no realloc
+//
+void
+PML_MarkPurged(void)
+{
+	int				i,n;
+	memptr			*p;
+	PMBlockAttr		*used;
+	PageListStruct	far *page;
+
+	for (i = 0,page = PMPages;i < ChunksInFile;i++,page++)
+	{
+		n = page->mainPage;
+		if (n != -1)						// Is the page using main memory?
+		{
+			if (!MainMemPages[n])			// Yep, was the block purged?
+			{
+				page->mainPage = -1;		// Yes, mark page as purged & unlocked
+				page->locked = pml_Unlocked;
+			}
+		}
+	}
+
+	for (i = 0,p = MainMemPages,used = MainMemUsed;i < PMMaxMainMem;i++,p++,used++)
+	{
+		if (!*p)							// If the page got purged
+		{
+			if (*used & pmba_Allocated)		// If it was allocated
+			{
+				*used &= ~pmba_Allocated;	// Mark as unallocated
+				MainPagesAvail--;			// and decrease available count
+			}
+
+			if (*used & pmba_Used)			// If it was used
+			{
+				*used &= ~pmba_Used;		// Mark as unused
+				MainPagesUsed--;			// and decrease used count
+			}
+		}
+	}
+}
+
+// reallocs a memory block from MAIN (fuck you EMS/XMS, yeah you heard me)
+// true = we good fam
+boolean
+PML_ReallocMainPage(void)
+{
+	int		i;
+	boolean	result;
+
+	for (i = 0;i < PMMaxMainMem;i++)
+		if (!MainMemPages[i])
+			break;
+	if (i == PMMaxMainMem)
+		return(false);
+
+	for (i = 0;i < PMMaxMainMem;i++)
+		if (MainMemPages[i])
+			MM_SetLock(&MainMemPages[i],true);
+
+	for (i = 0;i < PMMaxMainMem;i++)
+		if (!MainMemPages[i])
+			break;
+	MM_BombOnError(false);
+	MM_GetPtr(&MainMemPages[i],PMPageSize);
+	MM_BombOnError(true);
+	result = !mmerror;
+	mmerror = false;
+	if (result)
+	{
+		MainMemUsed[i] |= pmba_Allocated;	// mark as alloc'd
+		MainPagesAvail++;					// increase count
+	}
+
+	for (i = 0;i < PMMaxMainMem;i++)
+		if (MainMemPages[i])
+		{
+			if (!MainMemDigiLock[i])		// a playing sound keeps its lock
+				MM_SetLock(&MainMemPages[i],false);
+			MM_SetPurge(&MainMemPages[i],MainMemPurge);
+		}
+
+	return(result);
 }
 
 //
@@ -350,26 +439,14 @@ void
 PM_CheckMainMem(void)
 {
 	boolean			allocfailed;
-	int				i,n;
+	int				i;
 	memptr			*p;
 	PMBlockAttr		*used;
-	PageListStruct	far *page;
 
 	if (!MainPresent)
 		return;
 
-	for (i = 0,page = PMPages;i < ChunksInFile;i++,page++)
-	{
-		n = page->mainPage;
-		if (n != -1)						// Is the page using main memory?
-		{
-			if (!MainMemPages[n])			// Yep, was the block purged?
-			{
-				page->mainPage = -1;		// Yes, mark page as purged & unlocked
-				page->locked = pml_Unlocked;
-			}
-		}
-	}
+	PML_MarkPurged();
 
 	// Prevent allocation attempts from purging any of our other blocks
 	PM_LockMainMem();
@@ -378,18 +455,6 @@ PM_CheckMainMem(void)
 	{
 		if (!*p)							// If the page got purged
 		{
-			if (*used & pmba_Allocated)		// If it was allocated
-			{
-				*used &= ~pmba_Allocated;	// Mark as unallocated
-				MainPagesAvail--;			// and decrease available count
-			}
-
-			if (*used & pmba_Used)			// If it was used
-			{
-				*used &= ~pmba_Used;		// Mark as unused
-				MainPagesUsed--;			// and decrease used count
-			}
-
 			if (!allocfailed)
 			{
 				MM_BombOnError(false);
@@ -604,6 +669,7 @@ PML_GetEMSAddress(int page,PMLockType lock)
 	if (emspage == -1)
 		Quit("PML_GetEMSAddress: EMS find failed");
 
+	PM_NextFrame();
 	EMSList[emspage].lastHit = PMFrameCount;
 	offset = emspage * EMSPageSizeSeg;
 	offset += emsoff * PMPageSizeSeg;
@@ -646,7 +712,8 @@ PM_GetPageAddress(int pagenum)
 
 //
 //	PML_GiveLRUPage() - Returns the page # of the least recently used
-//		present & unlocked main/EMS page (or main page if mainonly is true)
+//		present & unlocked main/EMS page (or main page if mainonly is true),
+//		or -1 if there isn't one
 //
 int
 PML_GiveLRUPage(boolean mainonly)
@@ -670,8 +737,6 @@ PML_GiveLRUPage(boolean mainonly)
 		}
 	}
 
-	if (lru == -1)
-		Quit("PML_GiveLRUPage: LRU Search failed");
 	return(lru);
 }
 
@@ -786,11 +851,23 @@ byte far *
 PML_GetAPageBuffer(int pagenum,boolean mainonly)
 {
 	byte			far *addr = nil;
-	int				i,n;
+	int				i,n,lru;
 	PMBlockAttr		*used;
 	PageListStruct	far *page;
 
 	page = &PMPages[pagenum];
+	lru = -1;
+	if (!((EMSPagesUsed < EMSPagesAvail) && !mainonly)
+	&&	(MainPagesUsed >= MainPagesAvail))
+	{
+		// steal a page if there isn't any more memory left. if no
+		// then MM purged a block so we attempt to re-earn that
+		// sweet privelege
+		lru = PML_GiveLRUPage(mainonly);
+		if (lru == -1)
+			PML_ReallocMainPage();
+	}
+
 	if ((EMSPagesUsed < EMSPagesAvail) && !mainonly)
 	{
 		// There's remaining EMS - use it
@@ -817,8 +894,10 @@ PML_GetAPageBuffer(int pagenum,boolean mainonly)
 		page->mainPage = n;
 		MainPagesUsed++;
 	}
+	else if (lru != -1)
+		addr = PML_TransferPageSpace(lru,pagenum);
 	else
-		addr = PML_TransferPageSpace(PML_GiveLRUPage(mainonly),pagenum);
+		Quit("PML_GetPageBuffer: Out of main memory");
 
 	if (!addr)
 		Quit("PML_GetPageBuffer: Search failed");
@@ -887,6 +966,11 @@ PM_GetPage(int pagenum)
 	if (pagenum >= ChunksInFile)
 		Quit("PM_GetPage: Invalid page request");
 
+	// block loading other shit from accidentally purging our new shit
+	// so havoc doesn't break out and kill us all
+	if (MainMemPurge && MainPresent)
+		PML_MarkPurged();
+
 #if 0	// for debugging
 asm	mov	dx,STATUS_REGISTER_1
 asm	in	al,dx
@@ -943,6 +1027,22 @@ PM_SetPageLock(int pagenum,PMLockType lock)
 		Quit("PM_SetPageLock: Locking/unlocking non-sound page");
 
 	PMPages[pagenum].locked = lock;
+}
+
+// locks or unlocks a mm block with a sound page, so it cannot be moved
+// or purged while playing. purgable in menus, caching would otherwise purge
+// or move it
+void
+PM_LockDigiPage(int pagenum,boolean lock)
+{
+	int	n;
+
+	n = PMPages[pagenum].mainPage;
+	if (n == -1 || !MainMemPages[n] || MainMemDigiLock[n] == lock)
+		return;
+
+	MM_SetLock(&MainMemPages[n],lock);
+	MainMemDigiLock[n] = lock;
 }
 
 //

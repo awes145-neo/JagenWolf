@@ -14,10 +14,22 @@
 
 #define MAXMOUSETURN	10
 
-
 #define MOVESCALE		150l
 #define BACKMOVESCALE	100l
 #define ANGLESCALE		20
+
+// jaguar movement defines
+#define JAGWALKSPEED	240
+#define JAGRUNSPEED		400
+#define JAGSTOPSPEED	0x18ffl
+#define JAGFRICTION		225
+#define JAGMOVESCALE	192
+#define JAGTURNWALK		48
+#define JAGTURNRUN		72
+#define JAGTURNMOVE		24
+#define JAGTURNDELAY	14
+#define JAGTURNEASE		5
+#define JAGTURNSTOP		9
 
 /*
 =============================================================================
@@ -38,10 +50,15 @@ long		thrustspeed;
 unsigned	plux,pluy;			// player coordinates scaled to unsigned
 
 int			anglefrac;
+long		jagmomx,jagmomy;
+int			jagturn;
+int			jagturntics;
 int			gotgatgun;	// JR
 int			statusPicTimer;	// timer for statpics
 unsigned	specialStatusPic;	// tells to redraw this pic for a time frame
 int			painPicIndex;	// painindex
+int			flameanim = 0;
+int			holdtics;	// how long the fire key has been held
 
 objtype		*LastAttacker;
 
@@ -55,6 +72,8 @@ objtype		*LastAttacker;
 
 
 void	T_Player (objtype *ob);
+void	JagMovement (objtype *ob);
+void	MovePlayer (long xmove, long ymove);
 void	T_Attack (objtype *ob);
 
 statetype s_player = {false,0,0,T_Player,NULL,NULL};
@@ -73,8 +92,30 @@ struct atkinf
 { {6,0,1},{6,1,2},{6,0,3},{6,-1,4} },
 { {5,0,1},{4,1,2},{5,3,3},{4,-1,4} },
 { {4,0,1},{4,1,2},{4,4,3},{4,-1,4} },
-{ {6,0,1},{5,1,2},{5,4,3},{6,-1,4} },
+{ {6,0,1},{9,1,2},{9,4,3},{6,-1,4} },
 { {6,0,1},{6,1,2},{6,0,3},{6,-1,4} },
+};
+
+
+// hold delays
+int	holddelay[NUMWEAPONS] =
+{
+	0,		// knife
+	8,		// pistol
+	0,		// machine gun
+	0,		// chain gun
+	0,		// flamethrower
+	8		// rocket launcher
+};
+
+int	holdframe[NUMWEAPONS] =
+{
+	0,		// knife
+	4,		// pistol
+	0,		// machine gun
+	0,		// chain gun
+	0,		// flamethrower
+	3		// rocket launcher
 };
 
 
@@ -126,7 +167,7 @@ void ClipMove (objtype *ob, long xmove, long ymove);
 
 void CheckWeaponChange (void)
 {
-	int	i,buttons;
+	int	i;
 
 	// no ammo and no rocketlauncher or flamethrower means you absolutely need to use the knife
 	if (!gamestate.ammo && gamestate.weapon != wp_rocket && gamestate.weapon != wp_flamethrower)
@@ -165,14 +206,16 @@ void CheckWeaponChange (void)
 void ControlMovement (objtype *ob)
 {
 	long	oldx,oldy;
-	int		angle,maxxmove;
+	int		angle;
 	int		angleunits;
-	long	speed;
 
 	thrustspeed = 0;
 
 	oldx = player->x;
 	oldy = player->y;
+
+	if (!demoplayback && !demorecord)
+		JagMovement (ob);
 
 //
 // side to side move
@@ -261,15 +304,25 @@ void StatusDrawPic (unsigned x, unsigned y, unsigned picnum)
 {
 	unsigned	temp;
 
-	temp = bufferofs;
-	bufferofs = 0;
+	if (picnum < STARTPICS || picnum >= STARTPICS+NUMPICS)
+		return;		// don't fuck vmem
 
-	bufferofs = PAGE1START+screenofs;
-	LatchDrawPic (x,y,picnum);
-	bufferofs = PAGE2START+screenofs;
-	LatchDrawPic (x,y,picnum);
-	bufferofs = PAGE3START+screenofs;
-	LatchDrawPic (x,y,picnum);
+	// load the pic if not already in the memory. if purged it loads
+	// once more
+	if (!grsegs[picnum])
+	{
+		CA_CacheGrChunk (picnum);
+		if (!grsegs[picnum])
+			return;		// sparse/missing chunk
+		MM_SetPurge (&grsegs[picnum],3);	// keep cached, purgeable if memory runs short
+	}
+
+	temp = bufferofs;
+	bufferofs += screenofs;
+
+	VL_MemToScreen (grsegs[picnum], pictable[picnum-STARTPICS].width, pictable[picnum-STARTPICS].height, x*8, y);
+
+
 
 	bufferofs = temp;
 }
@@ -290,8 +343,10 @@ void DrawFace (void)
 	// redraw if timer is on
 	if (statusPicTimer > 0)
 	{
+		if (!godmode) {
 		StatusDrawPic (2,160,specialStatusPic);
 		return;
+		}
 	}
 	
 	if (gamestate.health)
@@ -375,7 +430,7 @@ void	LatchNumber (int x, int y, int width, long number)
 	while (length<width)
 	{
 		StatusDrawPic (x,y,N_BLANKPIC);
-		x++;
+		x+=2;
 		width--;
 	}
 
@@ -384,7 +439,7 @@ void	LatchNumber (int x, int y, int width, long number)
 	while (c<length)
 	{
 		StatusDrawPic (x,y,str[c]-'0'+ N_0PIC);
-		x++;
+		x+=2;
 		c++;
 	}
 }
@@ -411,6 +466,8 @@ void	DrawHealth (void)
 =
 ===============
 */
+
+#define PAINCENTER	15
 
 void	TakeDamage (int points,objtype *attacker)
 {
@@ -476,22 +533,33 @@ void	TakeDamage (int points,objtype *attacker)
 			angleDiff -= ANGLES;
 		
 		// determine direction
-		// 0-180 is left
-		// 180-360 is right
-		if (angleDiff < ANGLES/2)
+		// near middle is the normal face
+		// otherwise 0-180 is left, 180-360 is right
+		if (angleDiff < PAINCENTER || angleDiff > ANGLES-PAINCENTER)
 		{
-			// l
-			painPicIndex = PAINLEFT1PIC + (painLevel - 1);
+			// cancel a side pain face, but not a pickup picture
+			if (statusPicTimer > 0 && specialStatusPic >= PAINLEFT1PIC
+				&& specialStatusPic <= PAINRIGHT7PIC)
+				statusPicTimer = 0;
+			gamestate.faceframe = 0;
 		}
 		else
 		{
-			// r
-			painPicIndex = PAINRIGHT1PIC + (painLevel - 1);
+			if (angleDiff < ANGLES/2)
+			{
+				// l
+				painPicIndex = PAINLEFT1PIC + (painLevel - 1);
+			}
+			else
+			{
+				// r
+				painPicIndex = PAINRIGHT1PIC + (painLevel - 1);
+			}
+
+			specialStatusPic = painPicIndex;
+			StatusDrawPic (2,160,painPicIndex);
+			statusPicTimer = 50;	// show for 1.5 abouttttttt
 		}
-		
-		specialStatusPic = painPicIndex;
-		StatusDrawPic (2,160,painPicIndex);
-		statusPicTimer = 100;	// show for 1.5 abouttttttt
 		facecount = 0;
 	}
 
@@ -568,8 +636,10 @@ void DrawWeapon (void)
 	case wp_flamethrower:
 		pic = FUELICN;	// fuel icon
 		break;
+	default:
+		return;		// vmem can fuck up while in the death swing
 	}
-	StatusDrawPic (37,170,pic);
+	StatusDrawPic (36,162,pic);
 }
 
 
@@ -584,10 +654,10 @@ void DrawWeapon (void)
 void DrawKeys (void)
 {
 	if (gamestate.keys & 1)
-		StatusDrawPic (31,170,GOLDKEYPIC);
+		StatusDrawPic (28,170,GOLDKEYPIC);
 
 	if (gamestate.keys & 2)
-		StatusDrawPic (10,170,SILVERKEYPIC);
+		StatusDrawPic (12,170,SILVERKEYPIC);
 }
 
 
@@ -644,11 +714,11 @@ void GiveWeapon (int weapon)
 void	DrawAmmo (void)
 {
 	if (gamestate.weapon == wp_rocket)
-		LatchNumber (33,170,3,gamestate.rockets);
+		LatchNumber (30,170,3,gamestate.rockets);
 	else if (gamestate.weapon == wp_flamethrower)
-		LatchNumber (33,170,3,gamestate.fuel);
+		LatchNumber (30,170,3,gamestate.fuel);
 	else
-	LatchNumber (33,170,3,gamestate.ammo);
+		LatchNumber (30,170,3,gamestate.ammo);
 }
 
 
@@ -1069,8 +1139,6 @@ void VictoryTile (void)
 void Thrust (int angle, long speed)
 {
 	long xmove,ymove;
-	long	slowmax;
-	unsigned	offset;
 
 
 	//
@@ -1091,6 +1159,22 @@ void Thrust (int angle, long speed)
 	xmove = FixedByFrac(speed,costable[angle]);
 	ymove = -FixedByFrac(speed,sintable[angle]);
 
+	MovePlayer (xmove,ymove);
+}
+
+
+/*
+===================
+=
+= MovePlayer
+=
+===================
+*/
+
+void MovePlayer (long xmove, long ymove)
+{
+	unsigned	offset;
+
 	ClipMove(player,xmove,ymove);
 
 	player->tilex = player->x >> TILESHIFT;		// scale to tile values
@@ -1101,6 +1185,199 @@ void Thrust (int angle, long speed)
 
 	if (*(mapsegs[1] + offset) == EXITTILE)
 		VictoryTile ();
+}
+
+
+/*
+===================
+=
+= JagThrust
+=
+===================
+*/
+
+void JagThrust (int angle, long speed)
+{
+	if (angle >= ANGLES)
+		angle -= ANGLES;
+	if (angle < 0)
+		angle += ANGLES;
+
+	jagmomx += FixedByFrac(speed,costable[angle]);
+	jagmomy -= FixedByFrac(speed,sintable[angle]);
+}
+
+
+/*
+===================
+=
+= JagSqrt
+=
+===================
+*/
+
+long JagSqrt (long n)
+{
+	long	root,bit;
+
+	root = 0;
+	bit = 1l<<30;
+	while (bit > n)
+		bit >>= 2;
+
+	while (bit)
+	{
+		if (n >= root+bit)
+		{
+			n -= root+bit;
+			root = (root>>1)+bit;
+		}
+		else
+			root >>= 1;
+		bit >>= 2;
+	}
+
+	return root;
+}
+
+
+/*
+===================
+=
+= JagMovement
+=
+===================
+*/
+
+void JagMovement (objtype *ob)
+{
+	int		t,angleunits,turnmax,thrusting;
+	long	speed,len2,len,xmove,ymove,oldx,oldy;
+
+	for (t=0;t<tics;t++)
+	{
+
+		jagmomx = jagmomx*JAGFRICTION/256;
+		jagmomy = jagmomy*JAGFRICTION/256;
+
+		if (jagturn >= 0)
+			jagturn -= JAGTURNEASE;
+		else
+			jagturn += JAGTURNEASE;
+		if (jagturn >= -JAGTURNSTOP && jagturn <= JAGTURNSTOP)
+			jagturn = 0;
+
+		if (jagdirs & (JD_UP|JD_DOWN))
+			turnmax = JAGTURNMOVE;
+		else if (buttonstate[bt_run])
+			turnmax = JAGTURNRUN;
+		else
+			turnmax = JAGTURNWALK;
+
+		if (buttonstate[bt_run])
+			speed = JAGRUNSPEED;
+		else
+			speed = JAGWALKSPEED;
+
+		thrusting = false;
+
+		if (buttonstate[bt_strafe])
+		{
+			if (jagdirs & JD_LEFT)
+			{
+				speed /= 2;
+				JagThrust (ob->angle+ANGLES/4,speed);
+				thrusting = true;
+			}
+			if (jagdirs & JD_RIGHT)
+			{
+				speed /= 2;
+				JagThrust (ob->angle-ANGLES/4,speed);
+				thrusting = true;
+			}
+			jagturntics = 0;
+		}
+		else if (jagdirs & JD_RIGHT)
+		{
+			if (jagturntics < 0)
+				jagturntics = 0;
+			if (jagturntics <= JAGTURNDELAY)
+				jagturntics++;
+			if (jagturntics > JAGTURNDELAY)
+				jagturn = turnmax;
+			else
+				jagturn = turnmax/2;
+		}
+		else if (jagdirs & JD_LEFT)
+		{
+			if (jagturntics > 0)
+				jagturntics = 0;
+			if (jagturntics >= -JAGTURNDELAY)
+				jagturntics--;
+			if (jagturntics < -JAGTURNDELAY)
+				jagturn = -turnmax;
+			else
+				jagturn = -turnmax/2;
+		}
+		else
+			jagturntics = 0;
+
+	//
+	// turn
+	//
+		anglefrac += jagturn;
+		angleunits = anglefrac/ANGLESCALE;
+		anglefrac -= angleunits*ANGLESCALE;
+		ob->angle -= angleunits;
+
+		if (ob->angle >= ANGLES)
+			ob->angle -= ANGLES;
+		if (ob->angle < 0)
+			ob->angle += ANGLES;
+
+	//
+	// forward/backwards
+	//
+		if (jagdirs & JD_UP)
+		{
+			JagThrust (ob->angle,speed);
+			thrusting = true;
+		}
+		if (jagdirs & JD_DOWN)
+		{
+			JagThrust (ob->angle+ANGLES/2,speed);
+			thrusting = true;
+		}
+
+		if (thrusting)
+			thrustspeed += speed*175/8;
+
+		len2 = jagmomx*jagmomx + jagmomy*jagmomy;
+		if (len2 <= JAGSTOPSPEED && !thrusting)
+		{
+			jagmomx = jagmomy = 0;
+			continue;
+		}
+		if (len2 > speed*speed)
+		{
+			len = JagSqrt (len2);
+			jagmomx = jagmomx*speed/len;
+			jagmomy = jagmomy*speed/len;
+		}
+
+		if (!jagmomx && !jagmomy)
+			continue;
+
+		xmove = jagmomx*JAGMOVESCALE/7;
+		ymove = jagmomy*JAGMOVESCALE/7;
+		oldx = player->x;
+		oldy = player->y;
+
+		MovePlayer (xmove,ymove);
+
+		if (player->x != oldx+xmove || player->y != oldy+ymove)
+			jagmomx = jagmomy = 0;
+	}
 }
 
 
@@ -1128,6 +1405,7 @@ void Cmd_Fire (void)
 	gamestate.weaponframe = 0;
 
 	player->state = &s_attack;
+	holdtics = 0;
 
 	gamestate.attackframe = 0;
 	gamestate.attackcount =
@@ -1148,7 +1426,6 @@ void Cmd_Fire (void)
 
 void Cmd_Use (void)
 {
-	objtype 	*check;
 	int			checkx,checky,doornum,dir;
 	boolean		elevatorok;
 
@@ -1251,6 +1528,8 @@ void SpawnPlayer (int tilex, int tiley, int dir)
 	if (player->angle<0)
 		player->angle += ANGLES;
 	player->flags = FL_NEVERMARK;
+	jagmomx = jagmomy = 0;
+	jagturn = jagturntics = 0;
 	Thrust (0,0);				// set some variables
 
 	statusPicTimer = 0;			// clear pain picture timer on spawn
@@ -1612,6 +1891,8 @@ void	T_Attack (objtype *ob)
 				}
 			}
 			gamestate.attackframe = gamestate.weaponframe = 0;
+			if (buttonstate[bt_attack] && holddelay[gamestate.weapon])
+				gamestate.weaponframe = holdframe[gamestate.weapon];
 			return;
 
 		case 4:
@@ -1721,11 +2002,36 @@ void	T_Player (objtype *ob)
 
 	if ( buttonstate[bt_attack] && !buttonheld[bt_attack])
 		Cmd_Fire ();
+	else if (buttonstate[bt_attack] && holddelay[gamestate.weapon])
+	{
+		holdtics += tics;
+		if (holdtics >= holddelay[gamestate.weapon])
+			Cmd_Fire ();
+	}
+	else
+		holdtics = 0;
 
 	ControlMovement (ob);
 	if (gamestate.victoryflag)		// watching the BJ actor
 		return;
 
+	if (gamestate.weapon == wp_flamethrower && ob->state == &s_player) {
+		flameanim += tics;
+		if (flameanim >= 6)
+		{
+			flameanim = 0;
+			if (gamestate.weaponframe == 0) {
+				gamestate.weaponframe = 1;
+			} else {
+				gamestate.weaponframe = 0;
+			}
+		}
+	} else if (ob->state == &s_player) {
+		if (holdtics)	// waiting to fire again with the button held
+			gamestate.weaponframe = holdframe[gamestate.weapon];
+		else
+			gamestate.weaponframe = 0;
+	}
 
 	plux = player->x >> UNSIGNEDSHIFT;			// scale to fit in unsigned
 	pluy = player->y >> UNSIGNEDSHIFT;

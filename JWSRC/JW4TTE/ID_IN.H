@@ -24,6 +24,7 @@ typedef	byte		ScanCode;
 #define	sc_Enter		sc_Return
 #define	sc_Escape		0x01
 #define	sc_Space		0x39
+#define	sc_Slash		0x35
 #define	sc_BackSpace	0x0e
 #define	sc_Tab			0x0f
 #define	sc_Alt			0x38

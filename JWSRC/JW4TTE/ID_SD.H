@@ -21,7 +21,7 @@ typedef	enum	{
 					sdm_PC,sdm_AdLib,
 				}	SDMode;
 typedef	enum	{
-					smm_Off,smm_AdLib
+					smm_Off,smm_AdLib,smm_MIDI
 				}	SMMode;
 typedef	enum	{
 					sds_Off,sds_PC,sds_SoundSource,sds_SoundBlaster
@@ -185,11 +185,29 @@ typedef	struct
 
 #define	sqMaxFade		64	// DEBUG
 
+//
+//	gm stuff for MPU in UART
+//
+#define	mdDefaultPort	0x330	// change with P in blaster
+#define	mdMaxTracks		16
+#define	mdMaxSize		0xfff0	// must fit in one seg, otherwise kill it
+
+typedef	struct
+		{
+			byte		far *start,		// first event
+						far *data,		// next byte
+						far *end;		// end of track
+			longword	nexttime;		// song time of next event
+			byte		status;			// last byte
+			boolean		done;
+		} MIDITrack;
+
 
 // Global variables
 extern	boolean		AdLibPresent,
 					SoundSourcePresent,
 					SoundBlasterPresent,
+					MPUPresent,
 					NeedsMusic,					// For Caching Mgr
 					SoundPositioned;
 extern	SDMode		SoundMode;
@@ -211,6 +229,7 @@ extern	void	SD_SetPosition(int leftvol,int rightvol),
 				SD_WaitSoundDone(void),
 
 				SD_StartMusic(MusicGroup far *music),
+				SD_StartMIDI(char *filename),
 				SD_MusicOn(void),
 				SD_MusicOff(void),
 				SD_FadeOutMusic(void),

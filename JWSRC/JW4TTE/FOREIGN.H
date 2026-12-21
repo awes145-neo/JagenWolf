@@ -18,7 +18,6 @@
 #define	STR_CL	"Control"
 #define	STR_LG	"Load Game"
 #define	STR_SG	"Save Game"
-#define	STR_CV	"Change View"
 #define	STR_VS	"View Scores"
 #define STR_EG	"End Game"
 #define	STR_BD	"Back to Demo"
@@ -42,6 +41,9 @@
 #define	STR_ALSB	"AdLib/Sound Blaster"
 #define	STR_DISNEY	"Disney Sound Source"
 #define	STR_SB		"Sound Blaster"
+#define	STR_GM		"General MIDI"
+#define	STR_COPYRIGHT1	"Copyright 1994, Id Software"
+#define	STR_COPYRIGHT2	"  Licensed to Atari Corp."
 
 #define	STR_MOUSEEN	"Mouse Enabled"
 #define	STR_JOYEN	"Joystick Enabled"
@@ -70,9 +72,6 @@
 #define	STR_BKWD	"Bkwrd"
 #define	STR_THINK	"Thinking"
 
-#define STR_SIZE1	"Use arrows to size"
-#define STR_SIZE2	"ENTER to accept"
-#define STR_SIZE3	"ESC to cancel"
 
 #define STR_YOUWIN	"you win!"
 
@@ -92,9 +91,9 @@
 
 #define STR_DEFEATED	"defeated!"
 
-#define STR_CHEATER1	"You now have 100% Health,"
-#define STR_CHEATER2    "99 Ammo and both Keys!"
-#define STR_CHEATER3	"Note that you have basically"
+#define STR_CHEATER1	"Are we really this desperate"
+#define STR_CHEATER2    "for some extra items?"
+#define STR_CHEATER3	"What a drag..."
 #define STR_CHEATER4	"eliminated your chances of"
 #define STR_CHEATER5	"getting a high score!"
 

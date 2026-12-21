@@ -9,13 +9,13 @@ typedef enum {
 		// Lump Start
 		H_BJPIC=3,
 		H_CASTLEPIC,                         // 4
-		H_BLAZEPIC,                          // 5
+		I_MISSIONBRIEFPIC,                   // 5
 		H_TOPWINDOWPIC,                      // 6
 		H_LEFTWINDOWPIC,                     // 7
 		H_RIGHTWINDOWPIC,                    // 8
 		H_BOTTOMINFOPIC,                     // 9
 		// Lump Start
-		C_OPTIONSPIC,                        // 10
+		C_CURSOR3PIC,                        // 10  was C_OPTIONSPIC
 		C_CURSOR1PIC,                        // 11
 		C_CURSOR2PIC,                        // 12
 		C_NOTSELECTEDPIC,                    // 13
@@ -160,20 +160,30 @@ typedef enum {
 		GODMODEFACE1PIC,					 // 150
 		GODMODEFACE2PIC,					 // 151
 		GODMODEFACE3PIC,					 // 152
+		I_BACKGROUNDPIC,                     // 153
+		I_MISSIONPIC,                        // 154
+		I_FLOORPIC,                          // 155
+		I_TIMEPIC,                           // 156
+		I_PARPIC,                            // 157
+		I_ENEMYPIC,                          // 158
+		I_TREASUREPIC,                       // 159
+		I_SECRETPIC,                         // 160
+		I_PERFECTPIC,                        // 161
+		I_CASTPIC,                           // 162
 
-		ORDERSCREEN=154,					 // add one per new pic
-		ERRORSCREEN,                         // 154
-		T_HELPART,                           // 155
-		T_DEMO0,                             // 156
-		T_DEMO1,                             // 157
-		T_DEMO2,                             // 158
-		T_DEMO3,                             // 159
-		T_ENDART1,                           // 160
-		T_ENDART2,                           // 161
-		T_ENDART3,                           // 162
-		T_ENDART4,                           // 163
-		T_ENDART5,                           // 164
-		T_ENDART6,                           // 165
+		ORDERSCREEN=164,					 // add one per new pic
+		ERRORSCREEN,                         // 165
+		T_HELPART,                           // 166
+		T_DEMO0,                             // 167
+		T_DEMO1,                             // 168
+		T_DEMO2,                             // 169
+		T_DEMO3,                             // 170
+		T_ENDART1,                           // 171
+		T_ENDART2,                           // 172
+		T_ENDART3,                           // 173
+		T_ENDART4,                           // 174
+		T_ENDART5,                           // 175
+		T_ENDART6,                           // 176
 		ENUMEND
 	     } graphicnums;
 
@@ -196,10 +206,10 @@ typedef enum {
 //
 // Amount of each data item
 //
-#define NUMCHUNKS    167 // add one per new pic
+#define NUMCHUNKS    177 // add one per new pic
 #define NUMFONT      2
 #define NUMFONTM     0
-#define NUMPICS      150 // add one per new pic
+#define NUMPICS      160 // add one per new pic
 #define NUMPICM      0
 #define NUMSPRITES   0
 #define NUMTILE8     72
@@ -217,15 +227,15 @@ typedef enum {
 #define STARTFONT    1
 #define STARTFONTM   3
 #define STARTPICS    3
-#define STARTPICM    153 // add one per new pic for the rest of these
-#define STARTSPRITES 153
-#define STARTTILE8   153
-#define STARTTILE8M  154
-#define STARTTILE16  154
-#define STARTTILE16M 154
-#define STARTTILE32  154
-#define STARTTILE32M 154
-#define STARTEXTERNS 154
+#define STARTPICM    163 // add one per new pic for the rest of these
+#define STARTSPRITES 163
+#define STARTTILE8   163
+#define STARTTILE8M  164
+#define STARTTILE16  164
+#define STARTTILE16M 164
+#define STARTTILE32  164
+#define STARTTILE32M 164
+#define STARTEXTERNS 164
 
 //
 // Thank you for using IGRAB!

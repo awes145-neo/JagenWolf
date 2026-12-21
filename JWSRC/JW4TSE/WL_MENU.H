@@ -7,17 +7,15 @@
 #define BORD2COLOR	0x93
 #define DEACTIVE	0x9b
 #define BKGDCOLOR	0x9d
-//#define STRIPE		0x9c
 
 #define MenuFadeOut()	VL_FadeOut(0,255,0,0,51,10)
 
 #else
 
 #define BORDCOLOR	0x29
-#define BORD2COLOR	0x23
-#define DEACTIVE	0x2b
-#define BKGDCOLOR	0x2d
-#define STRIPE		0x2c
+#define BORD2COLOR	0x19
+#define DEACTIVE	0xA0
+#define BKGDCOLOR	0x00
 
 #define MenuFadeOut()	VL_FadeOut(0,255,43,0,0,10)
 
@@ -42,13 +40,19 @@
 #define SENSITIVE	60
 #define CENTER		SENSITIVE*2
 
+#define CURSORTICS	4
+#define MENUTITLE_Y	16
+#define STARYOFS	-10
+#define STARMAXW	24
+#define STARMAXH	32
+
 #define MENU_X	76
 #define MENU_Y	55
 #define MENU_W	178
 #ifndef SPEAR
-#define MENU_H	13*9+6
+#define MENU_H	13*8+6
 #else
-#define MENU_H	13*9+6
+#define MENU_H	13*8+6
 #endif
 
 #define SM_X	48
@@ -59,7 +63,7 @@
 #define SM_Y2	SM_Y1+5*13
 #define SM_H2	4*13-7
 #define SM_Y3	SM_Y2+5*13
-#define SM_H3	3*13-7
+#define SM_H3	4*13-7
 
 #define CTL_X	24
 #define CTL_Y	70
@@ -135,10 +139,13 @@ void BossKey(void);
 
 void DrawGun(CP_iteminfo *item_i,CP_itemtype far *items,int x,int *y,int which,int basey,void (*routine)(int w));
 void DrawHalfStep(int x,int y);
-void EraseGun(CP_iteminfo *item_i,CP_itemtype far *items,int x,int y,int which);
+void EraseGun(CP_iteminfo *item_i,CP_itemtype far *items,int which);
 void SetTextColor(CP_itemtype far *items,int hlight);
 void DrawMenuGun(CP_iteminfo *iteminfo);
-void DrawStripes(int y);
+void DrawStar(int x,int y,int shape);
+void EraseStar(void);
+void StarHide(void);
+void StarShow(void);
 
 void DefineMouseBtns(void);
 void DefineJoyBtns(void);
@@ -147,11 +154,11 @@ void DefineKeyMove(void);
 void EnterCtrlData(int index,CustomCtrls *cust,void (*DrawRtn)(int),void (*PrintRtn)(int),int type);
 
 void DrawMainMenu(void);
+void DrawMenuTitle(int pic);
 void DrawSoundMenu(void);
 void DrawLoadSaveScreen(int loadsave);
 void DrawNewEpisode(void);
 void DrawNewGame(void);
-void DrawChangeView(int view);
 void DrawMouseSens(void);
 void DrawCtlScreen(void);
 void DrawCustomScreen(void);
@@ -175,7 +182,6 @@ void CP_Sound(void);
 int  CP_LoadGame(int quick);
 int  CP_SaveGame(int quick);
 void CP_Control(void);
-void CP_ChangeView(void);
 void CP_ExitOptions(void);
 void CP_Quit(void);
 void CP_ViewScores(void);
@@ -201,13 +207,6 @@ enum
 	control,
 	loadgame,
 	savegame,
-	changeview,
-
-#ifndef GOODTIMES
-#ifndef SPEAR
-	readthis,
-#endif
-#endif
 
 	viewscores,
 	backtodemo,

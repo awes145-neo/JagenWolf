@@ -529,6 +529,21 @@ US_RestoreWindow(WindowRec *win)
 
 //	Input routines
 
+unsigned	US_LineBack;
+static int	linex,liney,linew,lineh;
+
+static void
+USL_LineRestore(void)
+{
+	unsigned	start,end,offset;
+
+	start = linex>>2;
+	end = (linex+linew-1)>>2;
+	offset = ylookup[liney]+start;
+	VL_ScreenToScreen (US_LineBack+offset,bufferofs+offset,end-start+1,lineh);
+	VW_MarkUpdateBlock (start*4,liney,end*4+3,liney+lineh-1);
+}
+
 ///////////////////////////////////////////////////////////////////////////
 //
 //	USL_XORICursor() - XORs the I-bar text cursor. Used by US_LineInput()
@@ -550,6 +565,13 @@ USL_XORICursor(int x,int y,char *s,word cursor)
 	py = y;
 	if (status^=1)
 		USL_DrawString("\x80");
+	else if (US_LineBack)
+	{
+		USL_LineRestore();		// put the background back, then the text
+		px = x;
+		py = y;
+		USL_DrawString(s);
+	}
 	else
 	{
 		temp = fontcolor;
@@ -593,6 +615,19 @@ US_LineInput(int x,int y,char *buf,char *def,boolean escok,
 	*olds = '\0';
 	cursor = strlen(s);
 	cursormoved = redraw = true;
+
+	if (US_LineBack)
+	{
+		USL_MeasureString("M",&w,&h);
+		linex = x;
+		liney = y;
+		linew = maxwidth+16;			// the last letter can run past maxwidth
+		if (linex+linew > 320)
+			linew = 320-linex;
+		lineh = h;
+		if (liney+lineh > 200)
+			lineh = 200-liney;
+	}
 
 	cursorvis = done = false;
 	lasttime = TimeCount;
@@ -708,10 +743,15 @@ US_LineInput(int x,int y,char *buf,char *def,boolean escok,
 		{
 			px = x;
 			py = y;
-			temp = fontcolor;
-			fontcolor = backcolor;
-			USL_DrawString(olds);
-			fontcolor = temp;
+			if (US_LineBack)
+				USL_LineRestore();
+			else
+			{
+				temp = fontcolor;
+				fontcolor = backcolor;
+				USL_DrawString(olds);
+				fontcolor = temp;
+			}
 			strcpy(olds,s);
 
 			px = x;

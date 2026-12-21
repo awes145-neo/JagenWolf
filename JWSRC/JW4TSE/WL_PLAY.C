@@ -74,6 +74,7 @@ memptr		demobuffer;
 //
 // curent user input
 //
+int			jagdirs;				// jag movement
 int			controlx,controly;		// range from -100 to 100 per tic
 boolean		buttonstate[NUMBUTTONS];
 
@@ -227,6 +228,68 @@ int songs[]=
 #endif
 };
 
+//
+// MIDIs
+//
+
+char *midisongs[LASTMUSIC]=
+{
+#ifndef SPEAR
+ NULL,				// CORNER_MUS
+ NULL,				// DUNGEON_MUS
+ "0DEATHF.MID",		// WARMARCH_MUS
+ "0GETTHEF.MID",		// GETTHEM_MUS
+ NULL,				// HEADACHE_MUS
+ "0GETYOUF.MID",		// HITLWLTZ_MUS
+ NULL,				// INTROCW3_MUS
+ "0TIPTOEF.MID",		// NAZI_NOR_MUS
+ NULL,				// NAZI_OMI_MUS
+ "0POWF.MID",		// POW_MUS
+ "0TOWERF.MID",		// SALUTE_MUS
+ "0SEARCHF.MID",		// SEARCHN_MUS
+ "0SUSPENF.MID",		// SUSPENSE_MUS
+ NULL,				// VICTORS_MUS
+ "0TIPTOEF.MID",		// WONDERIN_MUS
+ NULL,				// FUNKYOU_MUS
+ "0GIMEFAF.MID",		// ENDLEVEL_MUS
+ "0GOINAFF.MID",		// GOINGAFT_MUS
+ NULL,				// PREGNANT_MUS
+ "0ULTIMAF.MID",		// ULTIMATE_MUS
+ "0NAZIRPF.MID",		// NAZI_RAP_MUS
+ "0EVILF.MID",		// ZEROHOUR_MUS
+ NULL,				// TWELFTH_MUS
+ NULL,				// ROSTER_MUS
+ "0GIMEFAF.MID",		// URAHERO_MUS
+ "0FUNKIEF.MID",		// VICMARCH_MUS
+ "0JAZNAZF.MID",		// PACMAN_MUS
+#else
+ "0FUNKIEF.MID",		// XFUNKIE_MUS
+ NULL,				// DUNGEON_MUS
+ "0DEATHF.MID",		// XDEATH_MUS
+ "0GETTHEF.MID",		// GETTHEM_MUS
+ "0TIPTOEF.MID",		// XTIPTOE_MUS
+ "0GOINAFF.MID",		// GOINGAFT_MUS
+ "0GIMEFAF.MID",		// URAHERO_MUS
+ NULL,				// XTHEEND_MUS
+ NULL,				// NAZI_OMI_MUS
+ "0POWF.MID",		// POW_MUS
+ NULL,				// TWELFTH_MUS
+ "0SEARCHF.MID",		// SEARCHN_MUS
+ "0SUSPENF.MID",		// SUSPENSE_MUS
+ NULL,				// ZEROHOUR_MUS
+ "0TIPTOEF.MID",		// WONDERIN_MUS
+ "0ULTIMAF.MID",		// ULTIMATE_MUS
+ "0GIMEFAF.MID",		// ENDLEVEL_MUS
+ "0EVILF.MID",		// XEVIL_MUS
+ "0JAZNAZF.MID",		// XJAZNAZI_MUS
+ NULL,				// COPYPRO_MUS
+ NULL,				// XAWARD_MUS
+ NULL,				// XPUTIT_MUS
+ "0GETYOU.MID",		// XGETYOU_MUS
+ "0TOWERF.MID",		// XTOWER2_MUS
+#endif
+};
+
 
 /*
 =============================================================================
@@ -334,6 +397,20 @@ void PollJoystickButtons (void)
 
 void PollKeyboardMove (void)
 {
+	if (!demorecord)
+	{
+	// jag movement
+		if (Keyboard[dirscan[di_north]])
+			jagdirs |= JD_UP;
+		if (Keyboard[dirscan[di_south]])
+			jagdirs |= JD_DOWN;
+		if (Keyboard[dirscan[di_west]])
+			jagdirs |= JD_LEFT;
+		if (Keyboard[dirscan[di_east]])
+			jagdirs |= JD_RIGHT;
+		return;
+	}
+
 	if (buttonstate[bt_run])
 	{
 		if (Keyboard[dirscan[di_north]])
@@ -405,6 +482,17 @@ void PollJoystickMove (void)
 			controlx += (joyy-64)*JOYSCALE*tics;
 		else if (joyy < -64)
 			controly -= (-joyy-64)*JOYSCALE*tics;
+	}
+	else if (!demorecord)
+	{
+		if (joyx > 64)
+			jagdirs |= JD_RIGHT;
+		else if (joyx < -64)
+			jagdirs |= JD_LEFT;
+		if (joyy > 64)
+			jagdirs |= JD_DOWN;
+		else if (joyy < -64)
+			jagdirs |= JD_UP;
 	}
 	else if (buttonstate[bt_run])
 	{
@@ -478,6 +566,7 @@ void PollControls (void)
 
 	controlx = 0;
 	controly = 0;
+	jagdirs = 0;
 	memcpy (buttonheld,buttonstate,sizeof(buttonstate));
 	memset (buttonstate,0,sizeof(buttonstate));
 
@@ -607,9 +696,7 @@ void	CenterWindow(word w,word h)
 
 void CheckKeys (void)
 {
-	int		i;
 	byte	scan;
-	unsigned	temp;
 
 
 	if (screenfaded || demoplayback)	// don't do anything with a faded screen
@@ -654,24 +741,6 @@ void CheckKeys (void)
 		Keyboard[sc_L] &&
 		Keyboard[sc_I])
 	{
-		gamestate.health = 100;
-		gamestate.ammo = 99;
-		gamestate.rockets = 50;
-		gamestate.fuel = 99;
-		gamestate.keys = 3;
-		gamestate.score = 0;
-		gamestate.TimeCount += 42000L;
-		GiveWeapon (wp_pistol);
-		GiveWeapon (wp_machinegun);
-		GiveWeapon (wp_chaingun);
-		GiveWeapon (wp_flamethrower);
-		GiveWeapon (wp_rocket);
-
-		DrawWeapon();
-		DrawHealth();
-		DrawKeys();
-		DrawAmmo();
-
 		ClearMemory ();
 		CA_CacheGrChunk (STARTFONT+1);
 		ClearSplitVWB ();
@@ -679,9 +748,7 @@ void CheckKeys (void)
 
 		Message(STR_CHEATER1"\n"
 				STR_CHEATER2"\n\n"
-				STR_CHEATER3"\n"
-				STR_CHEATER4"\n"
-				STR_CHEATER5);
+				STR_CHEATER3);
 
 		UNCACHEGRCHUNK(STARTFONT+1);
 		PM_CheckMainMem ();
@@ -722,21 +789,22 @@ void CheckKeys (void)
 	}
 
 	//
-	// TRYING THE KEEN CHEAT CODE!
+	// TRYING THE (jag) CHEAT CODE!
 	//
-	if (Keyboard[sc_B] &&
+	if (Keyboard[sc_J] &&
 		Keyboard[sc_A] &&
-		Keyboard[sc_T])
+		Keyboard[sc_G])
 	{
 	 ClearMemory ();
 	 CA_CacheGrChunk (STARTFONT+1);
 	 ClearSplitVWB ();
 	 VW_ScreenToScreen (displayofs,bufferofs,80,160);
 
-	 Message("Commander Keen is also\n"
-			 "available from Apogee, but\n"
-			 "then, you already know\n"
-			 "that - right, Cheatmeister?!");
+	 Message("I wish I had an Atari\n"
+			 "Jaguar to play with.\n"
+			 "But then Wolfenstein\n"
+			 "3D would be the only game\n"
+			 "that I'd play...");
 
 	 UNCACHEGRCHUNK(STARTFONT+1);
 	 PM_CheckMainMem ();
@@ -752,7 +820,8 @@ void CheckKeys (void)
 	if (Paused)
 	{
 		bufferofs = displayofs;
-		LatchDrawPic (20-4,80-2*8,PAUSEDPIC);
+		LatchDrawPic ((320-pictable[PAUSEDPIC-STARTPICS].width)/16,
+			(200-pictable[PAUSEDPIC-STARTPICS].height)/2,PAUSEDPIC);
 		SD_MusicOff();
 		IN_Ack();
 		IN_ClearKeysDown ();
@@ -791,7 +860,7 @@ void CheckKeys (void)
 		return;
 	}
 
-	if ( (scan >= sc_F1 && scan <= sc_F9) || scan == sc_Escape)
+	if ( (scan >= sc_F2 && scan <= sc_F4) || (scan >= sc_F6 && scan <= sc_F9) || scan == sc_Escape)
 	{
 		StopMusic ();
 		ClearMemory ();
@@ -813,6 +882,18 @@ void CheckKeys (void)
 		if (MousePresent)
 			Mouse(MDelta);	// Clear accumulated mouse movement
 		PM_CheckMainMem ();
+		return;
+	}
+
+//
+// Automap
+//
+	if (scan == sc_Slash)
+	{
+		Automap ();
+		if (MousePresent)
+			Mouse(MDelta);	// Clear accumulated mouse movement
+		lasttimecount = TimeCount;
 		return;
 	}
 
@@ -949,8 +1030,6 @@ void GetNewActor (void)
 
 void RemoveObj (objtype *gone)
 {
-	objtype **spotat;
-
 	if (gone == player)
 		Quit ("RemoveObj: Tried to remove the player!");
 
@@ -1026,6 +1105,12 @@ void StartMusic(void)
 	SD_MusicOff();
 	chunk = songs[gamestate.mapon+gamestate.episode*10];
 
+	if (MusicMode == smm_MIDI)
+	{
+		SD_StartMIDI(midisongs[chunk]);
+		return;
+	}
+
 //	if ((chunk == -1) || (MusicMode != smm_AdLib))
 //DEBUG control panel		return;
 
@@ -1059,10 +1144,11 @@ void StartMusic(void)
 
 
 byte	far redshifts[NUMREDSHIFTS][768];
-byte	far whiteshifts[NUMREDSHIFTS][768];
+byte	far whiteshifts[NUMWHITESHIFTS][768];
 
 int		damagecount,bonuscount;
 boolean	palshifted;
+static int	lastpalshift;	// shift on screen now: 0 none, 1.. red, 100.. white
 
 extern 	byte	far	gamepal;
 
@@ -1197,23 +1283,33 @@ void UpdatePaletteShifts (void)
 	else
 		red = 0;
 
+	//
+	// only touch the palette when the shift step changes, and don't wait
+	// for a retrace: doing both every frame slowed the game during flashes
+	//
 	if (red)
 	{
-		VW_WaitVBL(1);
-		VL_SetPalette (redshifts[red-1]);
+		if (lastpalshift != red)
+		{
+			VL_SetPalette (redshifts[red-1]);
+			lastpalshift = red;
+		}
 		palshifted = true;
 	}
 	else if (white)
 	{
-		VW_WaitVBL(1);
-		VL_SetPalette (whiteshifts[white-1]);
+		if (lastpalshift != 100+white)
+		{
+			VL_SetPalette (whiteshifts[white-1]);
+			lastpalshift = 100+white;
+		}
 		palshifted = true;
 	}
 	else if (palshifted)
 	{
-		VW_WaitVBL(1);
 		VL_SetPalette (&gamepal);		// back to normal
 		palshifted = false;
+		lastpalshift = 0;
 	}
 }
 
@@ -1236,6 +1332,7 @@ void FinishPaletteShifts (void)
 		VW_WaitVBL(1);
 		VL_SetPalette (&gamepal);
 	}
+	lastpalshift = 0;
 }
 
 
@@ -1366,7 +1463,6 @@ long funnyticount;
 
 void PlayLoop (void)
 {
-	int		give;
 	int	helmetangle;
 
 	playstate = TimeCount = lasttimecount = 0;

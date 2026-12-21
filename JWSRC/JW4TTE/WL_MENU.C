@@ -10,19 +10,8 @@
 //
 // PRIVATE PROTOTYPES
 //
-void CP_ReadThis(void);
 
-#ifdef SPEAR
 #define STARTITEM	newgame
-
-#else
-#ifdef GOODTIMES
-#define STARTITEM	newgame
-
-#else
-#define STARTITEM	readthis
-#endif
-#endif
 
 char far endStrings[9][80]=
 {
@@ -49,9 +38,13 @@ char far endStrings[9][80]=
 #endif
 };
 
+static byte	starunder[4][(STARMAXW/4)*STARMAXH];
+static int	starx=-1,stary,starw,starh;
+static int	starshape,starhidx=-1,starhidy;
+
 CP_iteminfo
-	MainItems={MENU_X,MENU_Y,10,STARTITEM,24},
-	SndItems={SM_X,SM_Y1,12,0,52},
+	MainItems={MENU_X,MENU_Y,8,STARTITEM,24},
+	SndItems={SM_X,SM_Y1,13,0,52},
 	LSItems={LSM_X,LSM_Y,10,0,24},
 	CtlItems={CTL_X,CTL_Y,6,-1,56},
 	CusItems={8,CST_Y+13*2,9,-1,0},
@@ -68,8 +61,6 @@ MainMenu[]=
 	{1,"",CP_Control},
 	{1,"",CP_LoadGame},
 	{0,"",CP_SaveGame},
-	{0,"",CP_ChangeView},
-	{2,"",CP_ReadThis},
 	{1,"",CP_ViewScores},
 	{1,"",0},
 	{1,"",0}
@@ -80,19 +71,6 @@ MainMenu[]=
 	{1,STR_CL,CP_Control},
 	{1,STR_LG,CP_LoadGame},
 	{0,STR_SG,CP_SaveGame},
-	{0,STR_CV,CP_ChangeView},
-
-#ifndef GOODTIMES
-#ifndef SPEAR
-
-	#ifdef SPANISH
-	{2,"Ve esto!",CP_ReadThis},
-	#else
-	{2,"Read This!",CP_ReadThis},
-	#endif
-
-#endif
-#endif
 
 	{1,STR_VS,CP_ViewScores},
 	{1,STR_BD,0},
@@ -115,6 +93,7 @@ far SndMenu[]=
 	{0,"",0},
 	{1,"",0},
 	{1,"",0},
+	{1,"",0},
 #else
 	{1,STR_NONE,0},
 	{1,STR_PC,0},
@@ -127,7 +106,8 @@ far SndMenu[]=
 	{0,"",0},
 	{0,"",0},
 	{1,STR_NONE,0},
-	{1,STR_ALSB,0}
+	{1,STR_ALSB,0},
+	{1,STR_GM,0}
 #endif
 },
 
@@ -337,13 +317,17 @@ static byte
 ////////////////////////////////////////////////////////////////////
 void US_ControlPanel(byte scancode)
 {
-	int which,i,start;
+	int which;
+#ifdef SPEAR
+	int i,start;
+#endif
 
 
 	if (ingame)
 		if (CP_CheckQuick(scancode))
 			return;
 
+	StartCPMusic(MENUSONG);
 	SetupControlPanel();
 
 	//
@@ -352,15 +336,7 @@ void US_ControlPanel(byte scancode)
 	switch(scancode)
 	{
 		case sc_F1:
-			#ifdef SPEAR
 			BossKey();
-			#else
-			#ifdef GOODTIMES
-			BossKey();
-			#else
-			HelpScreens();
-			#endif
-			#endif
 			goto finishup;
 
 		case sc_F2:
@@ -535,6 +511,18 @@ void US_ControlPanel(byte scancode)
 #endif
 }
 
+////////////////////////////////////////////////////////////////////
+//
+// DRAW A JAGUAR-STYLE MENU TITLE, CENTRED AND SEE-THROUGH (COLOUR 255)
+//
+////////////////////////////////////////////////////////////////////
+void DrawMenuTitle(int pic)
+{
+	CA_CacheGrChunk(pic);		// no-op when the menu lump already has it
+	JI_DrawPicT((320-pictable[pic-STARTPICS].width)/2,MENUTITLE_Y,pic,255);
+}
+
+
 
 ////////////////////////
 //
@@ -546,10 +534,7 @@ void DrawMainMenu(void)
 	CA_CacheScreen(S_OPTIONSPIC);
 #else
 	ClearMScreen();
-
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
-	DrawStripes(10);
-	VWB_DrawPic(84,0,C_OPTIONSPIC);
+	DrawMenuTitle(C_MOUSELBACKPIC);		// the Jaguar-style OPTIONS title
 
 	#ifdef SPANISH
 	DrawWindow(MENU_X-8,MENU_Y-3,MENU_W+8,MENU_H,BKGDCOLOR);
@@ -604,21 +589,6 @@ void DrawMainMenu(void)
 	VW_UpdateScreen();
 }
 
-#ifndef GOODTIMES
-#ifndef SPEAR
-////////////////////////////////////////////////////////////////////
-//
-// READ THIS!
-//
-////////////////////////////////////////////////////////////////////
-void CP_ReadThis(void)
-{
-	StartCPMusic(CORNER_MUS);
-	HelpScreens();
-	StartCPMusic(MENUSONG);
-}
-#endif
-#endif
 
 #ifndef SPEAR
 #ifndef GOODTIMES
@@ -696,10 +666,9 @@ int CP_CheckQuick(unsigned scancode)
 				CA_CacheGrChunk(STARTFONT+1);
 				CA_CacheGrChunk(C_CURSOR1PIC);
 				CA_CacheGrChunk(C_CURSOR2PIC);
+				CA_CacheGrChunk(C_CURSOR3PIC);
 				CA_CacheGrChunk(C_DISKLOADING1PIC);
 				CA_CacheGrChunk(C_DISKLOADING2PIC);
-				CA_CacheGrChunk(C_SAVEGAMEPIC);
-				CA_CacheGrChunk(C_MOUSELBACKPIC);
 				#else
 				CacheLump (BACKDROP_LUMP_START,BACKDROP_LUMP_END);
 				CA_CacheGrChunk(C_CURSOR1PIC);
@@ -732,10 +701,9 @@ int CP_CheckQuick(unsigned scancode)
 				#ifndef SPEAR
 				UNCACHEGRCHUNK(C_CURSOR1PIC);
 				UNCACHEGRCHUNK(C_CURSOR2PIC);
+				UNCACHEGRCHUNK(C_CURSOR3PIC);
 				UNCACHEGRCHUNK(C_DISKLOADING1PIC);
 				UNCACHEGRCHUNK(C_DISKLOADING2PIC);
-				UNCACHEGRCHUNK(C_SAVEGAMEPIC);
-				UNCACHEGRCHUNK(C_MOUSELBACKPIC);
 				#else
 				UnCacheLump (BACKDROP_LUMP_START,BACKDROP_LUMP_END);
 				#endif
@@ -769,10 +737,9 @@ int CP_CheckQuick(unsigned scancode)
 				CA_CacheGrChunk(STARTFONT+1);
 				CA_CacheGrChunk(C_CURSOR1PIC);
 				CA_CacheGrChunk(C_CURSOR2PIC);
+				CA_CacheGrChunk(C_CURSOR3PIC);
 				CA_CacheGrChunk(C_DISKLOADING1PIC);
 				CA_CacheGrChunk(C_DISKLOADING2PIC);
-				CA_CacheGrChunk(C_LOADGAMEPIC);
-				CA_CacheGrChunk(C_MOUSELBACKPIC);
 				#else
 				CA_CacheGrChunk(C_CURSOR1PIC);
 				CacheLump (BACKDROP_LUMP_START,BACKDROP_LUMP_END);
@@ -805,10 +772,9 @@ int CP_CheckQuick(unsigned scancode)
 				#ifndef SPEAR
 				UNCACHEGRCHUNK(C_CURSOR1PIC);
 				UNCACHEGRCHUNK(C_CURSOR2PIC);
+				UNCACHEGRCHUNK(C_CURSOR3PIC);
 				UNCACHEGRCHUNK(C_DISKLOADING1PIC);
 				UNCACHEGRCHUNK(C_DISKLOADING2PIC);
-				UNCACHEGRCHUNK(C_LOADGAMEPIC);
-				UNCACHEGRCHUNK(C_MOUSELBACKPIC);
 				#else
 				UnCacheLump (BACKDROP_LUMP_START,BACKDROP_LUMP_END);
 				#endif
@@ -1028,15 +994,6 @@ firstpart:
 	StartGame=1;
 	MenuFadeOut();
 
-	//
-	// CHANGE "READ THIS!" TO NORMAL COLOR
-	//
-	#ifndef SPEAR
-	#ifndef GOODTIMES
-	MainMenu[readthis].active=1;
-	#endif
-	#endif
-
 	pickquick = 0;
 
 #ifdef SPEAR
@@ -1059,7 +1016,6 @@ void DrawNewEpisode(void)
 	CA_CacheScreen(S_EPISODEPIC);
 #else
 	ClearMScreen();
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
 
 	DrawWindow(NE_X-4,NE_Y-4,NE_W+8,NE_H+8,BKGDCOLOR);
 	SETFONTCOLOR(READHCOLOR,BKGDCOLOR);
@@ -1094,7 +1050,6 @@ void DrawNewGame(void)
 	CA_CacheScreen(S_SKILLPIC);
 #else
 	ClearMScreen();
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
 
 	SETFONTCOLOR(READHCOLOR,BKGDCOLOR);
 	PrintX=NM_X+20;
@@ -1138,7 +1093,7 @@ void DrawNewGameDiff(int w)
 ////////////////////////////////////////////////////////////////////
 void CP_Sound(void)
 {
-	int which,i;
+	int which;
 
 
 #ifdef SPEAR
@@ -1237,6 +1192,15 @@ void CP_Sound(void)
 					StartCPMusic(MENUSONG);
 				}
 				break;
+			case 12:
+				if (MusicMode!=smm_MIDI)
+				{
+					SD_SetMusicMode(smm_MIDI);
+					DrawSoundMenu();
+					ShootSnd();
+					StartCPMusic(MENUSONG);
+				}
+				break;
 		}
 	} while(which>=0);
 
@@ -1265,7 +1229,6 @@ void DrawSoundMenu(void)
 	// DRAW SOUND MENU
 	//
 	ClearMScreen();
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
 
 	DrawWindow(SM_X-8,SM_Y1-3,SM_W,SM_H1,BKGDCOLOR);
 	DrawWindow(SM_X-8,SM_Y2-3,SM_W,SM_H2,BKGDCOLOR);
@@ -1288,6 +1251,9 @@ void DrawSoundMenu(void)
 
 	if (!SoundSourcePresent && !SoundBlasterPresent)
 		SndMenu[5].active=0;
+
+	if (!MPUPresent)
+		SndMenu[12].active=0;
 
 	DrawMenu(&SndItems,&SndMenu[0]);
 #ifndef JAPAN
@@ -1328,6 +1294,7 @@ void DrawSoundMenu(void)
 				//
 				case 10: if (MusicMode==smm_Off) on=1; break;
 				case 11: if (MusicMode==smm_AdLib) on=1; break;
+				case 12: if (MusicMode==smm_MIDI) on=1; break;
 			}
 
 			if (on)
@@ -1435,16 +1402,6 @@ int CP_LoadGame(int quick)
 
 			StartGame=1;
 			ShootSnd();
-			//
-			// CHANGE "READ THIS!" TO NORMAL COLOR
-			//
-
-			#ifndef SPEAR
-			#ifndef GOODTIMES
-			MainMenu[readthis].active=1;
-			#endif
-			#endif
-
 			exit=1;
 			break;
 		}
@@ -1490,15 +1447,10 @@ void DrawLoadSaveScreen(int loadsave)
 
 
 	ClearMScreen();
+	DrawMenuTitle(loadsave ? C_SAVEGAMEPIC : C_LOADGAMEPIC);
 	fontnumber=1;
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
 	DrawWindow(LSM_X-10,LSM_Y-5,LSM_W,LSM_H,BKGDCOLOR);
-	DrawStripes(10);
 
-	if (!loadsave)
-		VWB_DrawPic(60,0,C_LOADGAMEPIC);
-	else
-		VWB_DrawPic(60,0,C_SAVEGAMEPIC);
 
 	for (i=0;i<10;i++)
 		PrintLSEntry(i,TEXTCOLOR);
@@ -1635,7 +1587,7 @@ int CP_SaveGame(int quick)
 				VWB_Bar(LSM_X+LSItems.indent+1,LSM_Y+which*13+1,LSM_W-LSItems.indent-16,10,BKGDCOLOR);
 				PrintLSEntry(which,HIGHLIGHT);
 				VW_UpdateScreen();
-				SD_PlaySound(ESCPRESSEDSND);
+				SD_PlaySound(LEVELDONESND);
 				continue;
 			}
 
@@ -1704,7 +1656,7 @@ int CalibrateJoystick(void)
 
 	} while(!(jb&1));
 
-	SD_PlaySound(SHOOTSND);
+	SD_PlaySound(BONUS1SND);
 	IN_GetJoyAbs(joystickport,&xmin,&ymin);
 
 
@@ -1738,7 +1690,7 @@ int CalibrateJoystick(void)
 	} while(!(jb&2));
 
 	IN_GetJoyAbs(joystickport,&xmax,&ymax);
-	SD_PlaySound(SHOOTSND);
+	SD_PlaySound(BONUS1SND);
 
 	while (IN_JoyButtons());
 
@@ -1763,7 +1715,7 @@ void CP_Control(void)
 {
 	#define CTL_SPC	70
 	enum {MOUSEENABLE,JOYENABLE,USEPORT2,PADENABLE,MOUSESENS,CUSTOMIZE};
-	int i,which;
+	int which;
 
 
 #ifdef SPEAR
@@ -1839,7 +1791,6 @@ void DrawMouseSens(void)
 	CA_CacheScreen(S_MOUSESENSPIC);
 #else
 	ClearMScreen();
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
 	#ifdef SPANISH
 	DrawWindow(10,80,300,43,BKGDCOLOR);
 	#else
@@ -1905,7 +1856,7 @@ void MouseSensitivity(void)
 					DrawOutline(60+20*mouseadjustment,97,20,10,0,READCOLOR);
 					VWB_Bar(61+20*mouseadjustment,98,19,9,READHCOLOR);
 					VW_UpdateScreen();
-					SD_PlaySound(MOVEGUN1SND);
+					SD_PlaySound(BONUS1SND);
 					while(Keyboard[sc_LeftArrow]);
 					WaitKeyUp();
 				}
@@ -1921,7 +1872,7 @@ void MouseSensitivity(void)
 					DrawOutline(60+20*mouseadjustment,97,20,10,0,READCOLOR);
 					VWB_Bar(61+20*mouseadjustment,98,19,9,READHCOLOR);
 					VW_UpdateScreen();
-					SD_PlaySound(MOVEGUN1SND);
+					SD_PlaySound(BONUS1SND);
 					while(Keyboard[sc_RightArrow]);
 					WaitKeyUp();
 				}
@@ -1946,10 +1897,10 @@ void MouseSensitivity(void)
 	if (exit==2)
 	{
 		mouseadjustment=oldMA;
-		SD_PlaySound(ESCPRESSEDSND);
+		SD_PlaySound(LEVELDONESND);
 	}
 	else
-		SD_PlaySound(SHOOTSND);
+		SD_PlaySound(BONUS1SND);
 
 	WaitKeyUp();
 	MenuFadeOut();
@@ -1969,9 +1920,7 @@ void DrawCtlScreen(void)
 	CA_CacheScreen(S_CONTROLPIC);
 #else
  ClearMScreen();
- DrawStripes(10);
- VWB_DrawPic(80,0,C_CONTROLPIC);
- VWB_DrawPic(112,184,C_MOUSELBACKPIC);
+ DrawMenuTitle(C_CONTROLPIC);
  DrawWindow(CTL_X-8,CTL_Y-5,CTL_W,CTL_H,BKGDCOLOR);
 #endif
  WindowX=0;
@@ -2334,7 +2283,7 @@ void EnterCtrlData(int index,CustomCtrls *cust,void (*DrawRtn)(int),void (*Print
 	which=3;
 	 } while(!cust->allowed[which]);
 	 redraw=1;
-	 SD_PlaySound(MOVEGUN1SND);
+	 SD_PlaySound(BONUS1SND);
 	 while(ReadAnyControl(&ci),ci.dir!=dir_None);
 	 IN_ClearKeysDown();
 	 break;
@@ -2347,7 +2296,7 @@ void EnterCtrlData(int index,CustomCtrls *cust,void (*DrawRtn)(int),void (*Print
 	which=0;
 	 } while(!cust->allowed[which]);
 	 redraw=1;
-	 SD_PlaySound(MOVEGUN1SND);
+	 SD_PlaySound(BONUS1SND);
 	 while(ReadAnyControl(&ci),ci.dir!=dir_None);
 	 IN_ClearKeysDown();
 	 break;
@@ -2357,7 +2306,7 @@ void EnterCtrlData(int index,CustomCtrls *cust,void (*DrawRtn)(int),void (*Print
   }
  } while(!exit);
 
- SD_PlaySound(ESCPRESSEDSND);
+ SD_PlaySound(LEVELDONESND);
  WaitKeyUp();
  DrawWindow(5,PrintY-1,310,13,BKGDCOLOR);
 }
@@ -2449,11 +2398,9 @@ void DrawCustomScreen(void)
 	DrawCustKeys(0);
 #else
 	ClearMScreen();
+	DrawMenuTitle(C_CUSTOMIZEPIC);
 	WindowX=0;
 	WindowW=320;
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
-	DrawStripes(10);
-	VWB_DrawPic(80,0,C_CUSTOMIZEPIC);
 
 	//
 	// MOUSE
@@ -2729,112 +2676,6 @@ void DrawCustKeys(int hilight)
 }
 
 
-////////////////////////////////////////////////////////////////////
-//
-// CHANGE SCREEN VIEWING SIZE
-//
-////////////////////////////////////////////////////////////////////
-void CP_ChangeView(void)
-{
-	int exit=0,oldview,newview;
-	ControlInfo ci;
-
-
-	WindowX=WindowY=0;
-	WindowW=320;
-	WindowH=200;
-	newview=oldview=viewwidth/16;
-	DrawChangeView(oldview);
-
-	do
-	{
-		CheckPause();
-		ReadAnyControl(&ci);
-		switch(ci.dir)
-		{
-		case dir_South:
-		case dir_West:
-			newview--;
-			if (newview<1)
-				newview=1;
-			ShowViewSize(newview);
-			VW_UpdateScreen();
-			SD_PlaySound(HITWALLSND);
-			TicDelay(10);
-			break;
-
-		case dir_North:
-		case dir_East:
-			newview++;
-			if (newview>20)
-				newview=20;
-			ShowViewSize(newview);
-			VW_UpdateScreen();
-			SD_PlaySound(HITWALLSND);
-			TicDelay(10);
-			break;
-		}
-
-		#ifndef SPEAR
-		if (Keyboard[sc_Tab] && Keyboard[sc_P] && MS_CheckParm("goobers"))
-		#else
-		if (Keyboard[sc_Tab] && Keyboard[sc_P] && MS_CheckParm("debugmode"))
-		#endif
-			PicturePause();
-
-		if (ci.button0 || Keyboard[sc_Enter])
-			exit=1;
-		else
-		if (ci.button1 || Keyboard[sc_Escape])
-		{
-			viewwidth=oldview*16;
-			SD_PlaySound(ESCPRESSEDSND);
-			MenuFadeOut();
-			return;
-		}
-
-	} while(!exit);
-
-
-	if (oldview!=newview)
-	{
-		SD_PlaySound (SHOOTSND);
-		Message(STR_THINK"...");
-		NewViewSize(newview);
-	}
-
-	ShootSnd();
-	MenuFadeOut();
-}
-
-
-/////////////////////////////
-//
-// DRAW THE CHANGEVIEW SCREEN
-//
-void DrawChangeView(int view)
-{
-#ifdef JAPAN
-	CA_CacheScreen(S_CHANGEPIC);
-
-	ShowViewSize(view);
-#else
-	VWB_Bar(0,160,320,40,VIEWCOLOR);
-	ShowViewSize(view);
-
-	PrintY=161;
-	WindowX=0;
-	WindowY=320;
-	SETFONTCOLOR(HIGHLIGHT,BKGDCOLOR);
-
-	US_CPrint(STR_SIZE1"\n");
-	US_CPrint(STR_SIZE2"\n");
-	US_CPrint(STR_SIZE3);
-#endif
-	VW_UpdateScreen();
-
-	MenuFadeIn();
-}
 
 
 ////////////////////////////////////////////////////////////////////
@@ -2898,7 +2739,7 @@ void IntroScreen(void)
 #define FILLCOLOR	14
 
 	long memory,emshere,xmshere;
-	int i,num,ems[10]={100,200,300,400,500,600,700,800,900,1000},
+	int i,ems[10]={100,200,300,400,500,600,700,800,900,1000},
 		xms[10]={100,200,300,400,500,600,700,800,900,1000},
 		main[10]={32,64,96,128,160,192,224,256,288,320};
 
@@ -2964,16 +2805,13 @@ void IntroScreen(void)
 
 ////////////////////////////////////////////////////////////////////
 //
-// Clear Menu screens to dark red
+// Clear Menu screens to the background picture
 //
 ////////////////////////////////////////////////////////////////////
 void ClearMScreen(void)
 {
-#ifndef SPEAR
-	VWB_Bar(0,0,320,200,BORDCOLOR);
-#else
-	VWB_DrawPic(0,0,C_BACKDROPPIC);
-#endif
+	CA_CacheScreen (I_BACKGROUNDPIC);
+	starx = -1;
 }
 
 
@@ -3008,6 +2846,7 @@ void UnCacheLump(int lumpstart,int lumpend)
 ////////////////////////////////////////////////////////////////////
 void DrawWindow(int x,int y,int w,int h,int wcolor)
 {
+	EraseStar();						// put back what the star covered first
 	VWB_Bar(x,y,w,h,wcolor);
 	DrawOutline(x,y,w,h,BORD2COLOR,DEACTIVE);
 }
@@ -3031,7 +2870,7 @@ void SetupControlPanel(void)
 {
 	struct ffblk f;
 	char name[13];
-	int which,i;
+	int which;
 
 
 	//
@@ -3117,7 +2956,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 	basey=item_i->y-2;
 	y=basey+which*13;
 
-	VWB_DrawPic(x,y,C_CURSOR1PIC);
+	DrawStar(x,y,C_CURSOR1PIC);
 	SetTextColor(items+which,1);
 	if (redrawitem)
 	{
@@ -3129,11 +2968,15 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 	// CALL CUSTOM ROUTINE IF IT IS NEEDED
 	//
 	if (routine)
+	{
+		StarHide();
 		routine(which);
+		StarShow();
+	}
 	VW_UpdateScreen();
 
 	shape=C_CURSOR1PIC;
-	timer=8;
+	timer=CURSORTICS;
 	exit=0;
 	TimeCount=0;
 	IN_ClearKeysDown();
@@ -3148,18 +2991,18 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 		{
 			TimeCount=0;
 			if (shape==C_CURSOR1PIC)
-			{
 				shape=C_CURSOR2PIC;
-				timer=8;
-			}
+			else if (shape==C_CURSOR2PIC)
+				shape=C_CURSOR3PIC;
 			else
-			{
 				shape=C_CURSOR1PIC;
-				timer=70;
-			}
-			VWB_DrawPic(x,y,shape);
+			DrawStar(x,y,shape);
 			if (routine)
+			{
+				StarHide();
 				routine(which);
+				StarShow();
+			}
 			VW_UpdateScreen();
 		}
 
@@ -3190,7 +3033,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 			for (i=which+1;i<item_i->amount;i++)
 				if ((items+i)->active && (items+i)->string[0]==key)
 				{
-					EraseGun(item_i,items,x,y,which);
+					EraseGun(item_i,items,which);
 					which=i;
 					DrawGun(item_i,items,x,&y,which,basey,routine);
 					ok=1;
@@ -3206,7 +3049,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 				for (i=0;i<which;i++)
 					if ((items+i)->active && (items+i)->string[0]==key)
 					{
-						EraseGun(item_i,items,x,y,which);
+						EraseGun(item_i,items,which);
 						which=i;
 						DrawGun(item_i,items,x,&y,which,basey,routine);
 						IN_ClearKeysDown();
@@ -3227,7 +3070,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 			//
 			case dir_North:
 
-			EraseGun(item_i,items,x,y,which);
+			EraseGun(item_i,items,which);
 
 			//
 			// ANIMATE HALF-STEP
@@ -3262,7 +3105,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 			//
 			case dir_South:
 
-			EraseGun(item_i,items,x,y,which);
+			EraseGun(item_i,items,which);
 			//
 			// ANIMATE HALF-STEP
 			//
@@ -3308,7 +3151,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 	//
 	if (lastitem!=which)
 	{
-		VWB_Bar(x-1,y,25,16,BKGDCOLOR);
+		EraseStar();
 		PrintX=item_i->x+item_i->indent;
 		PrintY=item_i->y+which*13;
 		US_Print((items+which)->string);
@@ -3318,7 +3161,11 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 		redrawitem=0;
 
 	if (routine)
+	{
+		StarHide();				// the routine may draw under the star
 		routine(which);
+		StarShow();
+	}
 	VW_UpdateScreen();
 
 	item_i->curpos=which;
@@ -3339,7 +3186,7 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 			return which;
 
 		case 2:
-			SD_PlaySound(ESCPRESSEDSND);
+			SD_PlaySound(LEVELDONESND);
 			return -1;
 	}
 
@@ -3350,9 +3197,9 @@ int HandleMenu(CP_iteminfo *item_i,CP_itemtype far *items,void (*routine)(int w)
 //
 // ERASE GUN & DE-HIGHLIGHT STRING
 //
-void EraseGun(CP_iteminfo *item_i,CP_itemtype far *items,int x,int y,int which)
+void EraseGun(CP_iteminfo *item_i,CP_itemtype far *items,int which)
 {
-	VWB_Bar(x-1,y,25,16,BKGDCOLOR);
+	EraseStar();
 	SetTextColor(items+which,0);
 
 	PrintX=item_i->x+item_i->indent;
@@ -3367,9 +3214,9 @@ void EraseGun(CP_iteminfo *item_i,CP_itemtype far *items,int x,int y,int which)
 //
 void DrawHalfStep(int x,int y)
 {
-	VWB_DrawPic(x,y,C_CURSOR1PIC);
+	DrawStar(x,y,C_CURSOR1PIC);
 	VW_UpdateScreen();
-	SD_PlaySound(MOVEGUN1SND);
+	SD_PlaySound(BONUS1SND);
 	TimeCount=0;
 	while(TimeCount<8);
 }
@@ -3380,9 +3227,9 @@ void DrawHalfStep(int x,int y)
 //
 void DrawGun(CP_iteminfo *item_i,CP_itemtype far *items,int x,int *y,int which,int basey,void (*routine)(int w))
 {
-	VWB_Bar(x-1,*y,25,16,BKGDCOLOR);
+	EraseStar();
 	*y=basey+which*13;
-	VWB_DrawPic(x,*y,C_CURSOR1PIC);
+	DrawStar(x,*y,C_CURSOR1PIC);
 	SetTextColor(items+which,1);
 
 	PrintX=item_i->x+item_i->indent;
@@ -3393,9 +3240,12 @@ void DrawGun(CP_iteminfo *item_i,CP_itemtype far *items,int x,int *y,int which,i
 	// CALL CUSTOM ROUTINE IF IT IS NEEDED
 	//
 	if (routine)
+	{
+		StarHide();				// the routine may draw under the star
 		routine(which);
+		StarShow();
+	}
 	VW_UpdateScreen();
-	SD_PlaySound(MOVEGUN2SND);
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -3491,6 +3341,7 @@ void ReadAnyControl(ControlInfo *ci)
 {
 	int mouseactive=0;
 
+	SD_Poll ();			// keep digitized sounds longer than a page going
 
 	IN_ReadControl(0,ci);
 
@@ -3592,7 +3443,7 @@ void ReadAnyControl(ControlInfo *ci)
 ////////////////////////////////////////////////////////////////////
 int Confirm(char far *string)
 {
-	int xit=0,i,x,y,tick=0,time,whichsnd[2]={ESCPRESSEDSND,SHOOTSND};
+	int xit=0,x,y,tick=0,whichsnd[2]={LEVELDONESND,BONUS1SND};
 
 
 	Message(string);
@@ -3668,7 +3519,7 @@ int Confirm(char far *string)
 ////////////////////////////////////////////////////////////////////
 int GetYorN(int x,int y,int pic)
 {
-	int xit=0,whichsnd[2]={ESCPRESSEDSND,SHOOTSND};
+	int xit=0,whichsnd[2]={LEVELDONESND,BONUS1SND};
 
 
 	CA_CacheGrChunk(pic);
@@ -3724,7 +3575,7 @@ int GetYorN(int x,int y,int pic)
 ////////////////////////////////////////////////////////////////////
 void Message(char far *string)
 {
-	int h=0,w=0,mw=0,i,x,y,time;
+	int h=0,w=0,mw=0,i;
 	fontstruct _seg *font;
 
 
@@ -3774,6 +3625,12 @@ void StartCPMusic(int song)
 
 	SD_MusicOff();
 	chunk =	song;
+
+	if (MusicMode == smm_MIDI)
+	{
+		SD_StartMIDI(midisongs[chunk]);
+		return;
+	}
 
 	MM_BombOnError (false);
 	CA_CacheAudioChunk(STARTMUSIC + chunk);
@@ -3849,29 +3706,151 @@ void DrawMenuGun(CP_iteminfo *iteminfo)
 
 	x=iteminfo->x;
 	y=iteminfo->y+iteminfo->curpos*13-2;
-	VWB_DrawPic(x,y,C_CURSOR1PIC);
+	DrawStar(x,y,C_CURSOR1PIC);
 }
 
 
 ///////////////////////////////////////////////////////////////////////////
 //
-// DRAW SCREEN TITLE STRIPES
+// JAGUAR STAR CURSOR
 //
 ///////////////////////////////////////////////////////////////////////////
-void DrawStripes(int y)
+
+static void StarCopy (int save)
 {
-#ifndef SPEAR
-	VWB_Bar(0,y,320,24,0);
-	VWB_Hlin(0,319,y+22,STRIPE);
-#else
-	VWB_Bar(0,y,320,22,0);
-	VWB_Hlin(0,319,y+23,0);
-#endif
+	byte far	*scr;
+	byte		*buf;
+	byte		pl,mask;
+	int			yy,xx,bw;
+
+	if (!save)
+		VW_MarkUpdateBlock (starx,stary,starx+starw-1,stary+starh-1);
+
+	bw = starw>>2;
+	for (pl=0;pl<4;pl++)
+	{
+		buf = starunder[pl];
+		if (save)
+		{
+			VGAREADMAP(pl);
+		}
+		else
+		{
+			mask = 1<<pl;
+			VGAMAPMASK(mask);
+		}
+		for (yy=0;yy<starh;yy++)
+		{
+			scr = MK_FP(SCREENSEG,bufferofs+ylookup[stary+yy]+(starx>>2));
+			for (xx=0;xx<bw;xx++)
+				if (save)
+					*buf++ = scr[xx];
+				else
+					scr[xx] = *buf++;
+		}
+	}
+	VGAMAPMASK(15);
 }
+
+
+static void StarDraw (int shape)
+{
+	byte far	*src,far *scr;
+	byte		pl,mask,c;
+	int			yy,xx,bw,w,h;
+
+	w = pictable[shape-STARTPICS].width;
+	h = pictable[shape-STARTPICS].height;
+	bw = w>>2;
+	src = (byte far *)grsegs[shape];
+	VW_MarkUpdateBlock (starx,stary,starx+starw-1,stary+starh-1);
+	for (pl=0;pl<4;pl++)
+	{
+		mask = 1<<pl;
+		VGAMAPMASK(mask);
+		for (yy=0;yy<h;yy++)
+		{
+			if (yy >= starh)
+			{
+				src += bw;
+				continue;
+			}
+			scr = MK_FP(SCREENSEG,bufferofs+ylookup[stary+yy]+(starx>>2));
+			for (xx=0;xx<bw;xx++)
+			{
+				c = *src++;
+				if (c != 255 && xx < (starw>>2))
+					scr[xx] = c;
+			}
+		}
+	}
+	VGAMAPMASK(15);
+}
+
+
+void EraseStar (void)
+{
+	if (starx < 0)
+		return;
+	StarCopy (0);
+	starx = -1;
+}
+
+void StarHide (void)
+{
+	starhidx = starx;
+	starhidy = stary;
+	EraseStar ();
+}
+
+
+void StarShow (void)
+{
+	if (starhidx < 0)
+		return;
+	starx = starhidx;
+	stary = starhidy;
+	starhidx = -1;
+	StarCopy (1);
+	StarDraw (starshape);
+}
+
+
+void DrawStar (int x,int y,int shape)
+{
+	x &= ~7;
+	y += STARYOFS;
+	if (y < 0)
+		y = 0;
+
+	starshape = shape;
+	if (starx >= 0 && (starx != x || stary != y))
+		EraseStar ();
+
+	if (starx < 0)
+	{
+		starx = x;
+		stary = y;
+		starw = pictable[shape-STARTPICS].width;
+		starh = pictable[shape-STARTPICS].height;
+		if (starw > STARMAXW)
+			starw = STARMAXW;
+		if (starh > STARMAXH)
+			starh = STARMAXH;
+		if (stary+starh > 200)
+			starh = 200-stary;
+		StarCopy (1);
+	}
+	else
+		StarCopy (0);
+
+	StarDraw (shape);
+}
+
 
 void ShootSnd(void)
 {
-	SD_PlaySound(SHOOTSND);
+	SD_PlaySound(BONUS1SND);
 }
 
 
@@ -3979,7 +3958,6 @@ void CheckForEpisodes(void)
 	strcat(demoname,extension);
 #ifndef SPEAR
 #ifndef GOODTIMES
-	strcat(helpfilename,extension);
 #endif
 	strcat(endfilename,extension);
 #endif

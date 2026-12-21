@@ -12,6 +12,7 @@ sdm_AdLib			=	2
 
 smm_Off				=	0
 smm_AdLib			=	1
+smm_MIDI			=	2
 
 sds_Off				=	0
 sds_SoundSource		=	1

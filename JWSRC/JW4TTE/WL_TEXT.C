@@ -6,793 +6,701 @@
 /*
 =============================================================================
 
-TEXT FORMATTING COMMANDS
-------------------------
-^C<hex digit>  			Change text color
-^E[enter]				End of layout (all pages)
-^G<y>,<x>,<pic>[enter]	Draw a graphic and push margins
-^P[enter]				start new page, must be the first chars in a layout
-^L<x>,<y>[ENTER]		Locate to a specific spot, x in pixels, y in lines
+						JAGUAR MISSION BRIEFINGS
 
 =============================================================================
 */
 
-/*
-=============================================================================
+#define JB_COLS			31
+#define JB_MAXLINES		22
+#define JB_MAXTEXT		96
+#define JB_X			20
+#define JB_TOP			20
+#define JB_STARTY		200
+#define JB_TEXTCOLOR	15
+#define JB_EDGECOLOR	0
 
-						 LOCAL CONSTANTS
-
-=============================================================================
-*/
-
-#define BACKCOLOR		0x11
-
-
-#define WORDLIMIT		80
-#define FONTHEIGHT		10
-#define	TOPMARGIN		16
-#define BOTTOMMARGIN	32
-#define LEFTMARGIN		16
-#define RIGHTMARGIN		16
-#define PICMARGIN		8
-#define TEXTROWS		((200-TOPMARGIN-BOTTOMMARGIN)/FONTHEIGHT)
-#define	SPACEWIDTH		7
-#define SCREENPIXWIDTH	320
-#define SCREENMID		(SCREENPIXWIDTH/2)
-
-/*
-=============================================================================
-
-						 LOCAL VARIABLES
-
-=============================================================================
-*/
-
-int			pagenum,numpages;
-
-unsigned	leftmargin[TEXTROWS],rightmargin[TEXTROWS];
-char		far *text;
-unsigned	rowon;
-
-int			picx,picy,picnum,picdelay;
-boolean		layoutdone;
-
-//===========================================================================
-
-#ifndef JAPAN
-/*
-=====================
-=
-= RipToEOL
-=
-=====================
-*/
-
-void RipToEOL (void)
+//
+// Jaguar FONT8: 96 characters from ' ', 8 rows of 8 two bit pixels
+// (0 see-through, 1 the black edge, 3 the letter)
+//
+byte far jb_fontdata[96*16] =
 {
-	while (*text++ != '\n')		// scan to end of line
-	;
-}
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// ' '
+	0x05, 0x50, 0x07, 0xd0, 0x07, 0xd0, 0x07, 0xd0, 0x05, 0x50, 0x07, 0xd0, 0x05, 0x50, 0x00, 0x00,	// '!'
+	0x55, 0x54, 0x7d, 0xf4, 0x5d, 0x74, 0x15, 0x54, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// '"'
+	0x15, 0x50, 0x5d, 0xd4, 0x7f, 0xf4, 0x5d, 0xd4, 0x7f, 0xf4, 0x5d, 0xd4, 0x15, 0x50, 0x00, 0x00,	// '#'
+	0x55, 0x54, 0x7f, 0xf4, 0x77, 0x50, 0x7f, 0xf4, 0x17, 0x74, 0x7f, 0xf4, 0x55, 0x50, 0x00, 0x00,	// '$'
+	0x54, 0x15, 0x74, 0x7d, 0x55, 0xf4, 0x07, 0xd0, 0x1f, 0x55, 0x1d, 0x1d, 0x14, 0x15, 0x00, 0x00,	// '%'
+	0x05, 0x50, 0x1f, 0xf4, 0x1d, 0xf4, 0x1f, 0xd0, 0x7d, 0xf4, 0x7f, 0xfd, 0x15, 0x55, 0x00, 0x00,	// '&'
+	0x15, 0x40, 0x1f, 0x40, 0x17, 0x40, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// "'"
+	0x05, 0x54, 0x1f, 0xf4, 0x7f, 0x54, 0x7f, 0x40, 0x7f, 0x54, 0x1f, 0xf4, 0x05, 0x54, 0x00, 0x00,	// '('
+	0x55, 0x40, 0x7f, 0xd0, 0x57, 0xf4, 0x07, 0xf4, 0x57, 0xf4, 0x7f, 0xd0, 0x55, 0x40, 0x00, 0x00,	// ')'
+	0x55, 0x55, 0x7d, 0x7d, 0x5f, 0xf5, 0x7f, 0xfd, 0x5f, 0xf5, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// '*'
+	0x00, 0x00, 0x01, 0x50, 0x05, 0xd4, 0x07, 0xf4, 0x05, 0xd4, 0x01, 0x50, 0x00, 0x00, 0x00, 0x00,	// '+'
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x00, 0x7d, 0x00, 0x5d, 0x00, 0x15, 0x00, 0x00, 0x00,	// ','
+	0x00, 0x00, 0x00, 0x00, 0x15, 0x54, 0x1f, 0xf4, 0x15, 0x54, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// '-'
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x00, 0x7d, 0x00, 0x55, 0x00, 0x00, 0x00,	// '.'
+	0x00, 0x54, 0x01, 0xf4, 0x07, 0xf4, 0x1f, 0xd0, 0x7f, 0x40, 0x7d, 0x00, 0x54, 0x00, 0x00, 0x00,	// '/'
+	0x15, 0x54, 0x5f, 0xf5, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x5f, 0xf5, 0x15, 0x54, 0x00, 0x00,	// '0'
+	0x05, 0x50, 0x17, 0xd0, 0x1f, 0xd0, 0x17, 0xd0, 0x07, 0xd0, 0x07, 0xd0, 0x05, 0x50, 0x00, 0x00,	// '1'
+	0x55, 0x50, 0x7f, 0xf4, 0x55, 0xf4, 0x5f, 0xd4, 0x7d, 0x50, 0x7f, 0xf4, 0x55, 0x54, 0x00, 0x00,	// '2'
+	0x55, 0x40, 0x7f, 0xd0, 0x15, 0xf4, 0x1f, 0xf4, 0x15, 0xf4, 0x7f, 0xd0, 0x55, 0x40, 0x00, 0x00,	// '3'
+	0x55, 0x54, 0x7d, 0xf4, 0x7d, 0xf4, 0x7f, 0xf4, 0x55, 0xf4, 0x01, 0xf4, 0x01, 0x54, 0x00, 0x00,	// '4'
+	0x55, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x55, 0xf4, 0x7f, 0xf4, 0x55, 0x54, 0x00, 0x00,	// '5'
+	0x55, 0x55, 0x7f, 0xfd, 0x7d, 0x55, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xfd, 0x55, 0x54, 0x00, 0x00,	// '6'
+	0x55, 0x55, 0x7f, 0xfd, 0x55, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x55, 0x00, 0x00,	// '7'
+	0x15, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x1f, 0xf4, 0x7d, 0x7d, 0x7f, 0xfd, 0x15, 0x54, 0x00, 0x00,	// '8'
+	0x55, 0x55, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xfd, 0x55, 0x7d, 0x00, 0x7d, 0x00, 0x55, 0x00, 0x00,	// '9'
+	0x15, 0x40, 0x1f, 0x40, 0x15, 0x40, 0x00, 0x00, 0x15, 0x40, 0x1f, 0x40, 0x15, 0x40, 0x00, 0x00,	// ':'
+	0x55, 0x00, 0x7d, 0x00, 0x55, 0x00, 0x55, 0x00, 0x7d, 0x00, 0x5d, 0x00, 0x15, 0x00, 0x00, 0x00,	// ';'
+	0x01, 0x40, 0x07, 0x40, 0x1f, 0x40, 0x7d, 0x00, 0x1f, 0x40, 0x07, 0x40, 0x01, 0x40, 0x00, 0x00,	// '<'
+	0x00, 0x00, 0x15, 0x50, 0x1f, 0xd0, 0x15, 0x50, 0x1f, 0xd0, 0x15, 0x50, 0x00, 0x00, 0x00, 0x00,	// '='
+	0x14, 0x00, 0x1d, 0x00, 0x1f, 0x40, 0x07, 0xd0, 0x1f, 0x40, 0x1d, 0x00, 0x14, 0x00, 0x00, 0x00,	// '>'
+	0x55, 0x54, 0x7f, 0xf4, 0x55, 0xf4, 0x7f, 0xf4, 0x55, 0x54, 0x7f, 0x40, 0x55, 0x40, 0x00, 0x00,	// '?'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x5d, 0x77, 0xdd, 0x77, 0xfd, 0x7d, 0x55, 0x5f, 0xf4, 0x15, 0x54,	// '@'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x7d, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'A'
+	0x55, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xf4, 0x7d, 0x7d, 0x7f, 0xfd, 0x55, 0x54, 0x00, 0x00,	// 'B'
+	0x05, 0x54, 0x1f, 0xf4, 0x7d, 0x54, 0x7d, 0x00, 0x7d, 0x54, 0x1f, 0xf4, 0x05, 0x54, 0x00, 0x00,	// 'C'
+	0x55, 0x50, 0x7f, 0xf4, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7f, 0xf4, 0x55, 0x50, 0x00, 0x00,	// 'D'
+	0x55, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x55, 0x54, 0x00, 0x00,	// 'E'
+	0x55, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7d, 0x00, 0x55, 0x00, 0x00, 0x00,	// 'F'
+	0x05, 0x55, 0x1f, 0xfd, 0x7d, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xfd, 0x05, 0x55, 0x00, 0x00,	// 'G'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x7d, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'H'
+	0x15, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x15, 0x40, 0x00, 0x00,	// 'I'
+	0x00, 0x55, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x55, 0x7d, 0x7f, 0xfd, 0x55, 0x55, 0x00, 0x00,	// 'J'
+	0x55, 0x15, 0x7d, 0x7d, 0x7d, 0xf4, 0x7f, 0xd0, 0x7d, 0xf4, 0x7d, 0x7d, 0x55, 0x15, 0x00, 0x00,	// 'K'
+	0x55, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x55, 0x7f, 0xfd, 0x55, 0x55, 0x00, 0x00,	// 'L'
+	0x50, 0x04, 0x74, 0x1d, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x7d, 0x7d, 0x7d, 0x54, 0x15, 0x00, 0x00,	// 'M'
+	0x55, 0x55, 0x7d, 0x7d, 0x7f, 0x7d, 0x7f, 0xfd, 0x7d, 0xfd, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'N'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x05, 0x50, 0x00, 0x00,	// 'O'
+	0x55, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x54, 0x7d, 0x00, 0x55, 0x00, 0x00, 0x00,	// 'P'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x05, 0x7d, 0x00, 0x15,	// 'Q'
+	0x55, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xf4, 0x7d, 0xfd, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'R'
+	0x15, 0x54, 0x5f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x55, 0xf4, 0x7f, 0xd4, 0x55, 0x50, 0x00, 0x00,	// 'S'
+	0x55, 0x55, 0x7f, 0xfd, 0x57, 0xd5, 0x07, 0xd0, 0x07, 0xd0, 0x07, 0xd0, 0x05, 0x50, 0x00, 0x00,	// 'T'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x05, 0x50, 0x00, 0x00,	// 'U'
+	0x55, 0x54, 0x7d, 0xf4, 0x7d, 0xf4, 0x1f, 0xd0, 0x1f, 0xd0, 0x07, 0x40, 0x05, 0x40, 0x00, 0x00,	// 'V'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x7d, 0x74, 0x1d, 0x10, 0x04, 0x00, 0x00,	// 'W'
+	0x54, 0x15, 0x7d, 0x7d, 0x1f, 0xf4, 0x07, 0xd0, 0x1f, 0xf4, 0x7d, 0x7d, 0x54, 0x15, 0x00, 0x00,	// 'X'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x07, 0xd0, 0x07, 0xd0, 0x05, 0x50, 0x00, 0x00,	// 'Y'
+	0x55, 0x54, 0x7f, 0xf4, 0x57, 0xf4, 0x1f, 0xd0, 0x7f, 0x54, 0x7f, 0xf4, 0x55, 0x54, 0x00, 0x00,	// 'Z'
+	0x55, 0x40, 0x7f, 0x40, 0x7d, 0x40, 0x7d, 0x00, 0x7d, 0x40, 0x7f, 0x40, 0x55, 0x40, 0x00, 0x00,	// '['
+	0x54, 0x00, 0x7d, 0x00, 0x7f, 0x40, 0x1f, 0xd0, 0x07, 0xf4, 0x01, 0xf4, 0x00, 0x54, 0x00, 0x00,	// '\\'
+	0x55, 0x40, 0x7f, 0x40, 0x5f, 0x40, 0x1f, 0x40, 0x5f, 0x40, 0x7f, 0x40, 0x55, 0x40, 0x00, 0x00,	// ']'
+	0x01, 0x00, 0x07, 0x40, 0x1f, 0xd0, 0x7d, 0xf4, 0x54, 0x54, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// '^'
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x7f, 0xfd, 0x55, 0x55, 0x00, 0x00,	// '_'
+	0x15, 0x40, 0x1f, 0x40, 0x1d, 0x40, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// '`'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x7d, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'a'
+	0x55, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xf4, 0x7d, 0x7d, 0x7f, 0xfd, 0x55, 0x54, 0x00, 0x00,	// 'b'
+	0x05, 0x54, 0x1f, 0xf4, 0x7d, 0x54, 0x7d, 0x00, 0x7d, 0x54, 0x1f, 0xf4, 0x05, 0x54, 0x00, 0x00,	// 'c'
+	0x55, 0x50, 0x7f, 0xf4, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7f, 0xf4, 0x55, 0x50, 0x00, 0x00,	// 'd'
+	0x55, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x55, 0x54, 0x00, 0x00,	// 'e'
+	0x55, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x7d, 0x54, 0x7d, 0x00, 0x55, 0x00, 0x00, 0x00,	// 'f'
+	0x05, 0x55, 0x1f, 0xfd, 0x7d, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xfd, 0x05, 0x55, 0x00, 0x00,	// 'g'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x7d, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'h'
+	0x15, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x15, 0x40, 0x00, 0x00,	// 'i'
+	0x00, 0x55, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x55, 0x7d, 0x7f, 0xfd, 0x55, 0x55, 0x00, 0x00,	// 'j'
+	0x55, 0x15, 0x7d, 0x7d, 0x7d, 0xf4, 0x7f, 0xd0, 0x7d, 0xf4, 0x7d, 0x7d, 0x55, 0x15, 0x00, 0x00,	// 'k'
+	0x55, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x00, 0x7d, 0x55, 0x7f, 0xfd, 0x55, 0x55, 0x00, 0x00,	// 'l'
+	0x10, 0x04, 0x7d, 0x1d, 0x7f, 0x7d, 0x7f, 0xfd, 0x7d, 0xdd, 0x7d, 0x5d, 0x54, 0x15, 0x00, 0x00,	// 'm'
+	0x55, 0x55, 0x7d, 0x7d, 0x7f, 0x7d, 0x7f, 0xfd, 0x7d, 0xfd, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'n'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x05, 0x50, 0x00, 0x00,	// 'o'
+	0x55, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xfd, 0x7d, 0x54, 0x7d, 0x00, 0x55, 0x00, 0x00, 0x00,	// 'p'
+	0x05, 0x50, 0x1f, 0xf4, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x05, 0x7d, 0x00, 0x15,	// 'q'
+	0x55, 0x54, 0x7f, 0xfd, 0x7d, 0x7d, 0x7f, 0xf4, 0x7d, 0xfd, 0x7d, 0x7d, 0x55, 0x55, 0x00, 0x00,	// 'r'
+	0x15, 0x54, 0x5f, 0xf4, 0x7d, 0x54, 0x7f, 0xf4, 0x55, 0xf4, 0x7f, 0xd4, 0x55, 0x50, 0x00, 0x00,	// 's'
+	0x55, 0x55, 0x7f, 0xfd, 0x57, 0xd5, 0x07, 0xd0, 0x07, 0xd0, 0x07, 0xd0, 0x05, 0x50, 0x00, 0x00,	// 't'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x05, 0x50, 0x00, 0x00,	// 'u'
+	0x55, 0x54, 0x7d, 0xf4, 0x7d, 0xf4, 0x1f, 0xd0, 0x1f, 0xd0, 0x07, 0x40, 0x05, 0x40, 0x00, 0x00,	// 'v'
+	0x55, 0x15, 0x7d, 0x5d, 0x7d, 0xdd, 0x7f, 0xfd, 0x7f, 0x7d, 0x7d, 0x1d, 0x14, 0x04, 0x00, 0x00,	// 'w'
+	0x54, 0x15, 0x7d, 0x7d, 0x1f, 0xf4, 0x07, 0xd0, 0x1f, 0xf4, 0x7d, 0x7d, 0x54, 0x15, 0x00, 0x00,	// 'x'
+	0x55, 0x55, 0x7d, 0x7d, 0x7d, 0x7d, 0x1f, 0xf4, 0x07, 0xd0, 0x07, 0xd0, 0x05, 0x50, 0x00, 0x00,	// 'y'
+	0x55, 0x54, 0x7f, 0xf4, 0x57, 0xf4, 0x1f, 0xd0, 0x7f, 0x54, 0x7f, 0xf4, 0x55, 0x54, 0x00, 0x00,	// 'z'
+	0x05, 0x54, 0x1f, 0xf4, 0x1f, 0x54, 0x7d, 0x00, 0x1f, 0x54, 0x1f, 0xf4, 0x05, 0x54, 0x00, 0x00,	// '{'
+	0x15, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x15, 0x40, 0x1f, 0x40, 0x1f, 0x40, 0x15, 0x40, 0x00, 0x00,	// '|'
+	0x55, 0x40, 0x7f, 0xd0, 0x57, 0xd0, 0x01, 0xf4, 0x57, 0xd0, 0x7f, 0xd0, 0x55, 0x40, 0x00, 0x00,	// '}'
+	0x55, 0x14, 0x7f, 0x74, 0x77, 0xf4, 0x55, 0x54, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,	// '~'
+	0x55, 0x50, 0x7f, 0xd0, 0x7f, 0xd0, 0x7f, 0xd0, 0x7f, 0xd0, 0x7f, 0xd0, 0x55, 0x50, 0x00, 0x00,	// '\x7f'
+};
+
+#define JB_FONTSIZE		(96*8*4*2)		// the font split into planes: [char][row][plane][2]
+
+memptr		jb_fontseg;					// built when needed, purgeable afterwards
+memptr		jb_textseg;					// only while a briefing is up
+char		(far *jb_text)[JB_COLS+1];
+int			jb_numlines,jb_col;
+unsigned	jb_backpage;
 
 
 /*
 =====================
 =
-= ParseNumber
+= JB_BuildFont
 =
 =====================
 */
 
-int	ParseNumber (void)
+void JB_BuildFont (void)
 {
-	char	ch;
-	char	num[80],*numptr;
+	int			c,row,x;
+	unsigned	bits;
+	byte		colors[4] = {255,JB_EDGECOLOR,JB_TEXTCOLOR,JB_TEXTCOLOR};
+	byte		far *font;
 
-//
-// scan until a number is found
-//
-	ch = *text;
-	while (ch < '0' || ch >'9')
-		ch = *++text;
-
-//
-// copy the number out
-//
-	numptr = num;
-	do
+	if (jb_fontseg)						// still cached: keep it this time
 	{
-		*numptr++ = ch;
-		ch = *++text;
-	} while (ch >= '0' && ch <= '9');
-	*numptr = 0;
-
-	return atoi (num);
-}
-
-
-
-/*
-=====================
-=
-= ParsePicCommand
-=
-= Call with text pointing just after a ^P
-= Upon exit text points to the start of next line
-=
-=====================
-*/
-
-void	ParsePicCommand (void)
-{
-	picy=ParseNumber();
-	picx=ParseNumber();
-	picnum=ParseNumber();
-	RipToEOL ();
-}
-
-
-void	ParseTimedCommand (void)
-{
-	picy=ParseNumber();
-	picx=ParseNumber();
-	picnum=ParseNumber();
-	picdelay=ParseNumber();
-	RipToEOL ();
-}
-
-
-/*
-=====================
-=
-= TimedPicCommand
-=
-= Call with text pointing just after a ^P
-= Upon exit text points to the start of next line
-=
-=====================
-*/
-
-void	TimedPicCommand (void)
-{
-	ParseTimedCommand ();
-
-//
-// update the screen, and wait for time delay
-//
-	VW_UpdateScreen ();
-
-//
-// wait for time
-//
-	TimeCount = 0;
-	while (TimeCount < picdelay)
-	;
-
-//
-// draw pic
-//
-	VWB_DrawPic (picx&~7,picy,picnum);
-}
-
-
-/*
-=====================
-=
-= HandleCommand
-=
-=====================
-*/
-
-void HandleCommand (void)
-{
-	int	i,margin,top,bottom;
-	int	picwidth,picheight,picmid;
-
-	switch (toupper(*++text))
-	{
-	case 'B':
-		picy=ParseNumber();
-		picx=ParseNumber();
-		picwidth=ParseNumber();
-		picheight=ParseNumber();
-		VWB_Bar(picx,picy,picwidth,picheight,BACKCOLOR);
-		RipToEOL();
-		break;
-	case ';':		// comment
-		RipToEOL();
-		break;
-	case 'P':		// ^P is start of next page, ^E is end of file
-	case 'E':
-		layoutdone = true;
-		text--;    	// back up to the '^'
-		break;
-
-	case 'C':		// ^c<hex digit> changes text color
-		i = toupper(*++text);
-		if (i>='0' && i<='9')
-			fontcolor = i-'0';
-		else if (i>='A' && i<='F')
-			fontcolor = i-'A'+10;
-
-		fontcolor *= 16;
-		i = toupper(*++text);
-		if (i>='0' && i<='9')
-			fontcolor += i-'0';
-		else if (i>='A' && i<='F')
-			fontcolor += i-'A'+10;
-		text++;
-		break;
-
-	case '>':
-		px = 160;
-		text++;
-		break;
-
-	case 'L':
-		py=ParseNumber();
-		rowon = (py-TOPMARGIN)/FONTHEIGHT;
-		py = TOPMARGIN+rowon*FONTHEIGHT;
-		px=ParseNumber();
-		while (*text++ != '\n')		// scan to end of line
-		;
-		break;
-
-	case 'T':		// ^Tyyy,xxx,ppp,ttt waits ttt tics, then draws pic
-		TimedPicCommand ();
-		break;
-
-	case 'G':		// ^Gyyy,xxx,ppp draws graphic
-		ParsePicCommand ();
-		VWB_DrawPic (picx&~7,picy,picnum);
-		picwidth = pictable[picnum-STARTPICS].width;
-		picheight = pictable[picnum-STARTPICS].height;
-		//
-		// adjust margins
-		//
-		picmid = picx + picwidth/2;
-		if (picmid > SCREENMID)
-			margin = picx-PICMARGIN;			// new right margin
-		else
-			margin = picx+picwidth+PICMARGIN;	// new left margin
-
-		top = (picy-TOPMARGIN)/FONTHEIGHT;
-		if (top<0)
-			top = 0;
-		bottom = (picy+picheight-TOPMARGIN)/FONTHEIGHT;
-		if (bottom>=TEXTROWS)
-			bottom = TEXTROWS-1;
-
-		for (i=top;i<=bottom;i++)
-			if (picmid > SCREENMID)
-				rightmargin[i] = margin;
-			else
-				leftmargin[i] = margin;
-
-		//
-		// adjust this line if needed
-		//
-		if (px < leftmargin[rowon])
-			px = leftmargin[rowon];
-		break;
-	}
-}
-
-
-/*
-=====================
-=
-= NewLine
-=
-=====================
-*/
-
-void NewLine (void)
-{
-	char	ch;
-
-	if (++rowon == TEXTROWS)
-	{
-	//
-	// overflowed the page, so skip until next page break
-	//
-		layoutdone = true;
-		do
-		{
-			if (*text == '^')
-			{
-				ch = toupper(*(text+1));
-				if (ch == 'E' || ch == 'P')
-				{
-					layoutdone = true;
-					return;
-				}
-			}
-			text++;
-
-		} while (1);
-
-	}
-	px = leftmargin[rowon];
-	py+= FONTHEIGHT;
-}
-
-
-
-/*
-=====================
-=
-= HandleCtrls
-=
-=====================
-*/
-
-void HandleCtrls (void)
-{
-	char	ch;
-
-	ch = *text++;			// get the character and advance
-
-	if (ch == '\n')
-	{
-		NewLine ();
+		MM_SetPurge (&jb_fontseg,0);
 		return;
 	}
 
-}
-
-
-/*
-=====================
-=
-= HandleWord
-=
-=====================
-*/
-
-void HandleWord (void)
-{
-	char		word[WORDLIMIT];
-	int			i,wordindex;
-	unsigned	wwidth,wheight,newpos;
-
-
-	//
-	// copy the next word into [word]
-	//
-	word[0] = *text++;
-	wordindex = 1;
-	while (*text>32)
-	{
-		word[wordindex] = *text++;
-		if (++wordindex == WORDLIMIT)
-			Quit ("PageLayout: Word limit exceeded");
-	}
-	word[wordindex] = 0;		// stick a null at end for C
-
-	//
-	// see if it fits on this line
-	//
-	VW_MeasurePropString (word,&wwidth,&wheight);
-
-	while (px+wwidth > rightmargin[rowon])
-	{
-		NewLine ();
-		if (layoutdone)
-			return;		// overflowed page
-	}
-
-	//
-	// print it
-	//
-	newpos = px+wwidth;
-	VWB_DrawPropString (word);
-	px = newpos;
-
-	//
-	// suck up any extra spaces
-	//
-	while (*text == ' ')
-	{
-		px += SPACEWIDTH;
-		text++;
-	}
-}
-
-/*
-=====================
-=
-= PageLayout
-=
-= Clears the screen, draws the pics on the page, and word wraps the text.
-= Returns a pointer to the terminating command
-=
-=====================
-*/
-
-void PageLayout (boolean shownumber)
-{
-	int		i,oldfontcolor;
-	char	ch;
-
-	oldfontcolor = fontcolor;
-
-	fontcolor = 0;
-
-//
-// clear the screen
-//
-	VWB_Bar (0,0,320,200,BACKCOLOR);
-	VWB_DrawPic (0,0,H_TOPWINDOWPIC);
-	VWB_DrawPic (0,8,H_LEFTWINDOWPIC);
-	VWB_DrawPic (312,8,H_RIGHTWINDOWPIC);
-	VWB_DrawPic (8,176,H_BOTTOMINFOPIC);
-
-
-	for (i=0;i<TEXTROWS;i++)
-	{
-		leftmargin[i] = LEFTMARGIN;
-		rightmargin[i] = SCREENPIXWIDTH-RIGHTMARGIN;
-	}
-
-	px = LEFTMARGIN;
-	py = TOPMARGIN;
-	rowon = 0;
-	layoutdone = false;
-
-//
-// make sure we are starting layout text (^P first command)
-//
-	while (*text <= 32)
-		text++;
-
-	if (*text != '^' || toupper(*++text) != 'P')
-		Quit ("PageLayout: Text not headed with ^P");
-
-	while (*text++ != '\n')
-	;
-
-
-//
-// process text stream
-//
-	do
-	{
-		ch = *text;
-
-		if (ch == '^')
-			HandleCommand ();
-		else
-		if (ch == 9)
+	MM_GetPtr (&jb_fontseg,JB_FONTSIZE);
+	font = (byte far *)jb_fontseg;
+	for (c=0;c<96;c++)
+		for (row=0;row<8;row++)
 		{
-		 px = (px+8)&0xf8;
-		 text++;
+			bits = (jb_fontdata[c*16+row*2]<<8) | jb_fontdata[c*16+row*2+1];
+			for (x=0;x<8;x++)
+				font[((c*8+row)*4+(x&3))*2+(x>>2)] = colors[(bits>>(14-2*x))&3];
 		}
-		else if (ch <= 32)
-			HandleCtrls ();
-		else
-			HandleWord ();
-
-	} while (!layoutdone);
-
-	pagenum++;
-
-	if (shownumber)
-	{
-		#ifdef SPANISH
-		strcpy (str,"Hoja ");
-		itoa (pagenum,str2,10);
-		strcat (str,str2);
-		strcat (str," de ");
-		py = 183;
-		px = 208;
-		#else
-		strcpy (str,"pg ");
-		itoa (pagenum,str2,10);
-		strcat (str,str2);
-		strcat (str," of ");
-		py = 183;
-		px = 213;
-		#endif
-		itoa (numpages,str2,10);
-		strcat (str,str2);
-		fontcolor = 0x4f; 			   //12^BACKCOLOR;
-
-		VWB_DrawPropString (str);
-	}
-
-	fontcolor = oldfontcolor;
 }
-
-//===========================================================================
-
-/*
-=====================
-=
-= BackPage
-=
-= Scans for a previous ^P
-=
-=====================
-*/
-
-void BackPage (void)
-{
-	pagenum--;
-	do
-	{
-		text--;
-		if (*text == '^' && toupper(*(text+1)) == 'P')
-			return;
-	} while (1);
-}
-
-
-//===========================================================================
 
 
 /*
 =====================
 =
-= CacheLayoutGraphics
+= JB_FreeFont
 =
-= Scans an entire layout file (until a ^E) marking all graphics used, and
-= counting pages, then caches the graphics in
+= Lets the font be purged when memory runs short; JB_BuildFont rebuilds it
 =
 =====================
 */
-void CacheLayoutGraphics (void)
+
+void JB_FreeFont (void)
 {
-	char	far *bombpoint, far *textstart;
-	char	ch;
+	if (jb_fontseg)
+		MM_SetPurge (&jb_fontseg,3);
+}
 
-	textstart = text;
-	bombpoint = text+30000;
-	numpages = pagenum = 0;
 
-	do
+/*
+=====================
+=
+= JB_NewLine
+=
+=====================
+*/
+
+void JB_NewLine (void)
+{
+	if (jb_numlines < JB_MAXTEXT-1)
+		jb_numlines++;
+	jb_text[jb_numlines][0] = 0;
+	jb_col = 0;
+}
+
+
+/*
+=====================
+=
+= JB_AddWord
+=
+=====================
+*/
+
+void JB_AddWord (char *word, int length)
+{
+	char	far *line;
+
+	if (jb_col && jb_col+1+length > JB_COLS)
+		JB_NewLine ();
+
+	line = jb_text[jb_numlines];
+	if (jb_col)
+		line[jb_col++] = ' ';
+	while (length-- && jb_col < JB_COLS)
+		line[jb_col++] = *word++;
+	line[jb_col] = 0;
+}
+
+
+/*
+=====================
+=
+= JB_Layout
+=
+=====================
+*/
+
+void JB_Layout (char far *text)
+{
+	char		word[JB_COLS+1];
+	int			length;
+	boolean		title,paragraph,blank;
+	char		far *scan;
+
+	jb_numlines = 0;
+	jb_col = 0;
+	jb_text[0][0] = 0;
+	title = false;
+	paragraph = false;
+
+	while (*text)
 	{
 		if (*text == '^')
 		{
-			ch = toupper(*++text);
-			if (ch == 'P')		// start of a page
-				numpages++;
-			if (ch == 'E')		// end of file, so load graphics and return
-			{
-				CA_MarkGrChunk(H_TOPWINDOWPIC);
-				CA_MarkGrChunk(H_LEFTWINDOWPIC);
-				CA_MarkGrChunk(H_RIGHTWINDOWPIC);
-				CA_MarkGrChunk(H_BOTTOMINFOPIC);
-				CA_CacheMarks ();
-				text = textstart;
-				return;
-			}
-			if (ch == 'G')		// draw graphic command, so mark graphics
-			{
-				ParsePicCommand ();
-				CA_MarkGrChunk (picnum);
-			}
-			if (ch == 'T')		// timed draw graphic command, so mark graphics
-			{
-				ParseTimedCommand ();
-				CA_MarkGrChunk (picnum);
-			}
+			if (toupper(text[1]) == 'E')
+				break;
+			if (toupper(text[1]) == 'C')
+				title = !(text[2] == '0' && text[3] == '0');
+			while (*text && *text != '\n')
+				text++;
+			if (*text)
+				text++;
+			continue;
 		}
-		else
+		blank = true;
+		for (scan=text;*scan && *scan != '\n';scan++)
+			if (*scan > ' ')
+				blank = false;
+
+		if (blank || title)
+		{
+			if (blank && !title && (jb_numlines || jb_col))
+				paragraph = true;
+			text = scan;
+			if (*text)
+				text++;
+			continue;
+		}
+
+		if (paragraph)
+		{
+			JB_NewLine ();
+			JB_NewLine ();
+			paragraph = false;
+		}
+
+		while (*text && *text != '\n')
+		{
+			if (*text <= ' ')
+			{
+				text++;
+				continue;
+			}
+			length = 0;
+			while (*text > ' ')
+			{
+				if (length < JB_COLS)
+					word[length++] = *text;
+				text++;
+			}
+			JB_AddWord (word,length);
+		}
+		if (*text)
 			text++;
+	}
 
-	} while (text<bombpoint);
-
-	Quit ("CacheLayoutGraphics: No ^E to terminate file!");
+	if (jb_col)
+		jb_numlines++;
+	while (jb_numlines && !jb_text[jb_numlines-1][0])
+		jb_numlines--;
 }
-#endif
 
 
 /*
 =====================
 =
-= ShowArticle
+= JB_DrawString
 =
 =====================
 */
 
-#ifdef JAPAN
-void ShowArticle (int which)
-#else
-void ShowArticle (char far *article)
-#endif
+void JB_DrawString (int x, int y, char far *string)
 {
-	#ifdef JAPAN
-	int		snames[10] = {	H_HELP1PIC,
-							H_HELP2PIC,
-							H_HELP3PIC,
-							H_HELP4PIC,
-							H_HELP5PIC,
-							H_HELP6PIC,
-							H_HELP7PIC,
-							H_HELP8PIC,
-							H_HELP9PIC,
-							H_HELP10PIC};
-	int		enames[14] = {
-							0,0,
-							#ifndef JAPDEMO
-							C_ENDGAME1APIC,
-							C_ENDGAME1BPIC,
-							C_ENDGAME2APIC,
-							C_ENDGAME2BPIC,
-							C_ENDGAME3APIC,
-							C_ENDGAME3BPIC,
-							C_ENDGAME4APIC,
-							C_ENDGAME4BPIC,
-							C_ENDGAME5APIC,
-							C_ENDGAME5BPIC,
-							C_ENDGAME6APIC,
-							C_ENDGAME6BPIC
-							#endif
-							};
-	#endif
-	unsigned	oldfontnumber;
-	unsigned	temp;
-	boolean 	newpage,firstpage;
+	int		plane,row,ty,c;
+	byte	mask;
+	byte	far *dest,far *glyph,far *font;
+	char	far *s;
 
-	#ifdef JAPAN
-	pagenum = 1;
-	if (!which)
-		numpages = 10;
-	else
-		numpages = 2;
+	font = (byte far *)jb_fontseg;		// the block may have moved since last time
+	for (plane=0;plane<4;plane++)
+	{
+		mask = 1<<plane;
+		VGAMAPMASK(mask);
 
-	#else
+		for (row=0;row<8;row++)
+		{
+			ty = y+row;
+			if (ty < 0 || ty >= 200)
+				continue;
 
-	text = article;
-	oldfontnumber = fontnumber;
-	fontnumber = 0;
-	CA_MarkGrChunk(STARTFONT);
-	VWB_Bar (0,0,320,200,BACKCOLOR);
-	CacheLayoutGraphics ();
-	#endif
+			dest = MK_FP(SCREENSEG,bufferofs+ylookup[ty]+(x>>2));
+			for (s=string;*s;s++,dest+=2)
+			{
+				c = *s-' ';
+				if (c < 0 || c >= 96)
+					c = 0;
+				glyph = font + ((c*8+row)*4+plane)*2;
+				if (glyph[0] != 255)
+					dest[0] = glyph[0];
+				if (glyph[1] != 255)
+					dest[1] = glyph[1];
+			}
+		}
+	}
+	VGAMAPMASK(15);
+}
 
-	newpage = true;
-	firstpage = true;
+
+/*
+=====================
+=
+= JB_DrawText
+=
+=====================
+*/
+
+void JB_DrawText (int y, int first, int count)
+{
+	int		line;
+
+	for (line=0;line<count;line++,y+=8)
+		if (y > -8 && y < 200)
+			JB_DrawString (JB_X,y,jb_text[first+line]);
+}
+
+
+/*
+=====================
+=
+= JB_Screen
+=
+=====================
+*/
+
+boolean JB_Screen (int first, int count, boolean fadein)
+{
+	int		top,y,lasty;
+
+	top = 98-count*4;			// centered as on the Jaguar
+	if (top < JB_TOP)
+		top = JB_TOP;
+
+	VL_ScreenToScreen (jb_backpage,bufferofs,80,200);
+	VW_MarkUpdateBlock (0,0,319,199);
+	VW_UpdateScreen ();
+	if (fadein)
+		VW_FadeIn ();
+
+	IN_ClearKeysDown ();
+	IN_StartAck ();
+	TimeCount = 0;
+	lasty = -1;
 
 	do
 	{
-		if (newpage)
+		y = JB_STARTY-(int)(TimeCount*3/7);	// 30 lines a second
+		if (y < top)
+			y = top;
+
+		if (y != lasty)
 		{
-			newpage = false;
-			#ifdef JAPAN
-			if (!which)
-				CA_CacheScreen(snames[pagenum - 1]);
-			else
-				CA_CacheScreen(enames[which*2 + pagenum - 1]);
-			#else
-			PageLayout (true);
-			#endif
+			VL_ScreenToScreen (jb_backpage,bufferofs,80,200);
+			JB_DrawText (y,first,count);
+			VW_MarkUpdateBlock (0,0,319,199);
 			VW_UpdateScreen ();
-			if (firstpage)
-			{
-				VL_FadeIn(0,255,&gamepal,10);
-				// VW_FadeIn ()
-				firstpage = false;
-			}
+			lasty = y;
 		}
 
-		LastScan = 0;
-		while (!LastScan)
+		if (IN_CheckAck ())
+			return true;
+	} while (y > top);
+
+	IN_StartAck ();
+	while (!IN_CheckAck ())
 		;
+	return false;
+}
 
-		switch (LastScan)
+
+/*
+=====================
+=
+= JaguarBriefing
+=
+=====================
+*/
+
+void JaguarBriefing (char far *article)
+{
+	int			i,first,count,line;
+	unsigned	temp;
+	boolean		fadein;
+
+	JB_BuildFont ();
+	MM_GetPtr (&jb_textseg,(long)JB_MAXTEXT*(JB_COLS+1));
+	MM_SetLock (&jb_textseg,true);
+	jb_text = jb_textseg;
+
+	JB_Layout (article);
+
+	//
+	// the picture goes in the spare page
+	//
+	jb_backpage = screenloc[0];
+	for (i=0;i<3;i++)
+		if (screenloc[i] != bufferofs && screenloc[i] != displayofs)
+			jb_backpage = screenloc[i];
+
+	temp = bufferofs;
+	bufferofs = jb_backpage;
+	CA_CacheScreen (I_MISSIONBRIEFPIC);
+	bufferofs = temp;
+
+	first = 0;
+	fadein = true;
+	while (first < jb_numlines)
+	{
+		count = jb_numlines-first;
+		if (count > JB_MAXLINES)
 		{
-		case sc_UpArrow:
-		case sc_PgUp:
-		case sc_LeftArrow:
-			if (pagenum>1)
-			{
-				#ifndef JAPAN
-				BackPage ();
-				BackPage ();
-				#else
-				pagenum--;
-				#endif
-				newpage = true;
-			}
-			break;
-
-		case sc_Enter:
-		case sc_DownArrow:
-		case sc_PgDn:
-		case sc_RightArrow:		// the text allready points at next page
-			if (pagenum<numpages)
-			{
-				newpage = true;
-				#ifdef JAPAN
-				pagenum++;
-				#endif
-			}
-			break;
+			count = JB_MAXLINES;
+			for (line=first+JB_MAXLINES;line>first+JB_MAXLINES/2;line--)
+				if (!jb_text[line][0])
+				{
+					count = line-first;
+					break;
+				}
 		}
 
-		#ifndef SPEAR
-		if (Keyboard[sc_Tab] && Keyboard[sc_P] && MS_CheckParm("goobers"))
-			PicturePause();
-		#endif
+		if (JB_Screen (first,count,fadein))
+			break;
+		fadein = false;
 
-	} while (LastScan != sc_Escape);
+		first += count;
+		while (first < jb_numlines && !jb_text[first][0])
+			first++;
+	}
 
 	IN_ClearKeysDown ();
-	fontnumber = oldfontnumber;
+
+	MM_SetLock (&jb_textseg,false);
+	MM_FreePtr (&jb_textseg);
+	JB_FreeFont ();
+}
+
+
+/*
+=============================================================================
+
+						JAGUAR MEET THE ~~ROBINSONS~~ (CAST)
+
+=============================================================================
+*/
+
+#define CAST_TITLEX		72
+#define CAST_TITLEY		12
+#define CAST_SPRITEX	96
+#define CAST_SPRITEY	34
+#define CAST_NAMEX		112
+#define CAST_NAMEY		180
+#define CAST_TICS		292
+#define CAST_NUM		12
+
+typedef struct
+{
+	char	*name;
+	int		sprite;
+	int		step;
+	byte	frames[4];
+} castmember;
+
+castmember	cast[CAST_NUM] =
+{
+	{"    GUARD   ",SPR_GRD_W1_1,8,{12,12,12,12}},
+	{"   OFFICER  ",SPR_OFC_W1_1,8,{12,8,12,8}},
+	{"     SS     ",SPR_SS_W1_1,8,{20,20,20,20}},
+	{"   MUTANT   ",SPR_MUT_W1_1,8,{16,16,16,16}},
+	{"  GUARD DOG ",SPR_DOG_W1_1,8,{8,8,8,8}},
+	{" HANS GROSSE",SPR_BOSS_W1,1,{20,20,20,20}},
+	{"TRANS GROSSE",SPR_GRETEL_W1,1,{20,20,20,20}},	// Gretel's slot
+	{" DR. SCHABBS",SPR_SCHABB_W1,1,{20,20,20,20}},
+	{" UBERMUTANT ",SPR_GIFT_W1,1,{12,12,12,12}},		// Giftmacher's slot
+	{"DEATH KNIGHT",SPR_FAT_W1,1,{20,20,20,20}},		// Fettgesicht's slot
+	{" MECHAHITLER",SPR_MECHA_W1,1,{20,20,20,20}},
+	{"   HITLER   ",SPR_HITLER_W1,1,{12,8,12,8}}
+};
+
+#define CAST_MECHA		10		// stomps on its first and third steps
+
+
+/*
+=====================
+=
+= CAST_DrawSprite
+=
+=====================
+*/
+
+void CAST_DrawSprite (int shapenum)
+{
+	t_compshape	_seg *shape;
+	unsigned	far *cmd;
+	byte		far *source,far *dest;
+	int			i,x,j,start,end;
+	unsigned	newstart;
+	byte		mask,color;
+
+	shape = PM_GetSpritePage (shapenum);
+	source = MK_FP((unsigned)shape,0);
+
+	for (i=shape->leftpix;i<=shape->rightpix;i++)
+	{
+		x = CAST_SPRITEX+i;
+		mask = 1<<(x&3);
+		VGAMAPMASK(mask);
+
+		for (cmd=MK_FP((unsigned)shape,shape->dataofs[i-shape->leftpix]);*cmd;cmd+=3)
+		{
+			end = cmd[0]>>1;
+			newstart = cmd[1];
+			start = cmd[2]>>1;
+			for (j=start;j<end;j++)
+			{
+				color = source[newstart+j];
+				dest = MK_FP(SCREENSEG,bufferofs+ylookup[CAST_SPRITEY+j]+(x>>2));
+				*dest = color;
+			}
+		}
+	}
+	VGAMAPMASK(15);
+}
+
+
+/*
+=====================
+=
+= CAST_Draw
+=
+=====================
+*/
+
+void CAST_Draw (int member, int frame)
+{
+	VL_ScreenToScreen (jb_backpage,bufferofs,SCREENBWIDE,200);
+	VWB_DrawPic (CAST_TITLEX,CAST_TITLEY,I_CASTPIC);
+	CAST_DrawSprite (cast[member].sprite+cast[member].step*frame);
+	JB_DrawString (CAST_NAMEX,CAST_NAMEY,cast[member].name);
+	VW_MarkUpdateBlock (0,0,319,199);
+	VW_UpdateScreen ();
+}
+
+
+/*
+=====================
+=
+= CastScreen
+=
+=====================
+*/
+
+void CastScreen (void)
+{
+	int			i,member,frame;
+	unsigned	temp;
+	long		next;
+	boolean		fadein,done;
+
+	ClearMemory ();
+	JB_BuildFont ();
+	CA_UpLevel ();
+	MM_SortMem ();
+	CA_CacheGrChunk (I_CASTPIC);
+
+	jb_backpage = screenloc[0];
+	for (i=0;i<3;i++)
+		if (screenloc[i] != bufferofs && screenloc[i] != displayofs)
+			jb_backpage = screenloc[i];
+
+	temp = bufferofs;
+	bufferofs = jb_backpage;
+	CA_CacheScreen (I_BACKGROUNDPIC);
+	bufferofs = temp;
+
+	IN_ClearKeysDown ();
+	fadein = true;
+	done = false;
+	member = 0;
+
+	while (member < CAST_NUM && !done)
+	{
+		frame = 0;
+		CAST_Draw (member,frame);
+		if (fadein)
+		{
+			VW_FadeIn ();
+			fadein = false;
+		}
+		if (member == CAST_MECHA)
+			SD_PlaySound (MECHSTEPSND);
+
+		TimeCount = 0;
+		next = cast[member].frames[0]*7/6;
+		LastScan = 0;
+
+		while (1)
+		{
+			if (TimeCount >= CAST_TICS)
+			{
+				member++;
+				break;
+			}
+
+			if (TimeCount >= next)
+			{
+				frame = (frame+1)&3;
+				next += cast[member].frames[frame]*7/6;
+				CAST_Draw (member,frame);
+				if (member == CAST_MECHA && !(frame&1))
+					SD_PlaySound (MECHSTEPSND);
+			}
+
+			if (LastScan == sc_LeftArrow && member > 0)
+			{
+				member--;
+				break;
+			}
+			if (LastScan == sc_RightArrow && member < CAST_NUM-1)
+			{
+				member++;
+				break;
+			}
+			if (LastScan == sc_Escape || LastScan == sc_Return || LastScan == sc_Space
+			|| LastScan == sc_Control || LastScan == sc_Alt)
+			{
+				done = true;
+				break;
+			}
+			LastScan = 0;
+		}
+	}
+
+	VW_FadeOut ();
+	UNCACHEGRCHUNK (I_CASTPIC);
+	JB_FreeFont ();
+	IN_ClearKeysDown ();
+	CA_DownLevel ();
+	MM_SortMem ();
 }
 
 
 //===========================================================================
 
-#ifndef JAPAN
 #ifdef ARTSEXTERN
 int 	endextern = T_ENDART1;
-#ifndef SPEAR
-int		helpextern = T_HELPART;
 #endif
-#endif
-char helpfilename[13] = "HELPART.",
-	 endfilename[13] = "ENDART1.";
-#endif
-
-/*
-=================
-=
-= HelpScreens
-=
-=================
-*/
-#ifndef SPEAR
-void HelpScreens (void)
-{
-	int			artnum;
-	char far 	*text;
-	memptr		layout;
-
-
-	CA_UpLevel ();
-	MM_SortMem ();
-#ifdef JAPAN
-	ShowArticle (0);
-	VW_FadeOut();
-	FreeMusic ();
-	CA_DownLevel ();
-	MM_SortMem ();
-#else
-
-
-
-
-#ifdef ARTSEXTERN
-	artnum = helpextern;
-	CA_CacheGrChunk (artnum);
-	text = (char _seg *)grsegs[artnum];
-	MM_SetLock (&grsegs[artnum], true);
-#else
-	CA_LoadFile (helpfilename,&layout);
-	text = (char _seg *)layout;
-	MM_SetLock (&layout, true);
-#endif
-
-	ShowArticle (text);
-
-#ifdef ARTSEXTERN
-	MM_FreePtr (&grsegs[artnum]);
-#else
-	MM_FreePtr (&layout);
-#endif
-
-
-
-	VW_FadeOut();
-
-	FreeMusic ();
-	CA_DownLevel ();
-	MM_SortMem ();
-#endif
-}
-#endif
+char endfilename[13] = "ENDART1.";
 
 //
 // END ARTICLES
@@ -801,29 +709,15 @@ void EndText (void)
 {
 	int			artnum;
 	char far 	*text;
+#ifndef ARTSEXTERN
 	memptr		layout;
+#endif
 
 
 	ClearMemory ();
 
 	CA_UpLevel ();
 	MM_SortMem ();
-#ifdef JAPAN
-	ShowArticle(gamestate.episode + 1);
-
-	VW_FadeOut();
-
-	SETFONTCOLOR(0,15);
-	IN_ClearKeysDown();
-	if (MousePresent)
-		Mouse(MDelta);	// Clear accumulated mouse movement
-
-	FreeMusic ();
-	CA_DownLevel ();
-	MM_SortMem ();
-#else
-
-
 
 #ifdef ARTSEXTERN
 	artnum = endextern+gamestate.episode;
@@ -837,7 +731,7 @@ void EndText (void)
 	MM_SetLock (&layout, true);
 #endif
 
-	ShowArticle (text);
+	JaguarBriefing (text);
 
 #ifdef ARTSEXTERN
 	MM_FreePtr (&grsegs[artnum]);
@@ -855,5 +749,4 @@ void EndText (void)
 	FreeMusic ();
 	CA_DownLevel ();
 	MM_SortMem ();
-#endif
 }

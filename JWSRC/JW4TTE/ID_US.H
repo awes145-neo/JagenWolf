@@ -112,6 +112,7 @@ extern	void	US_Startup(void),
 				US_ShutCursor(void),
 				US_CheckHighScore(long score,word other),
 				US_DisplayHighScores(int which);
+extern	unsigned	US_LineBack;		// clean screen page for US_LineInput, 0 = none
 extern	boolean	US_UpdateCursor(void),
 				US_LineInput(int x,int y,char *buf,char *def,boolean escok,
 								int maxchars,int maxwidth);

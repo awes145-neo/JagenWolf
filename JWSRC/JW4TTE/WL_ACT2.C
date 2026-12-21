@@ -155,7 +155,7 @@ int	starthitpoints[4][NUMENEMIES] =
 	  }}
 	  ;
 
-void	A_StartDeathCam (objtype *ob);
+void	A_StartDeathCam (void);
 
 
 void	T_Path (objtype *ob);
@@ -176,17 +176,27 @@ extern	statetype s_smoke4;
 extern	statetype s_boom2;
 extern	statetype s_boom3;
 
+extern  statetype s_fboom1;
+extern  statetype s_fboom2;
+extern  statetype s_fboom3;
+extern  statetype s_fboom4;
+
 void A_Smoke (objtype *ob);
 
-statetype s_rocket	 	= {true,SPR_ROCKET_1,3,T_Projectile,A_Smoke,&s_rocket};
+statetype s_rocket	 	= {true,SPR_ROCKET_1,3,T_Projectile,NULL,&s_rocket};
 statetype s_smoke1	 	= {false,SPR_SMOKE_1,3,NULL,NULL,&s_smoke2};
 statetype s_smoke2	 	= {false,SPR_SMOKE_2,3,NULL,NULL,&s_smoke3};
 statetype s_smoke3	 	= {false,SPR_SMOKE_3,3,NULL,NULL,&s_smoke4};
 statetype s_smoke4	 	= {false,SPR_SMOKE_4,3,NULL,NULL,NULL};
 
-statetype s_boom1	 	= {false,SPR_BOOM_1,6,NULL,NULL,&s_boom2};
-statetype s_boom2	 	= {false,SPR_BOOM_2,6,NULL,NULL,&s_boom3};
-statetype s_boom3	 	= {false,SPR_BOOM_3,6,NULL,NULL,NULL};
+statetype s_boom1	 	= {false,SPR_BOOM_1,12,NULL,NULL,&s_boom2};
+statetype s_boom2	 	= {false,SPR_FBOOM3,6,NULL,NULL,&s_boom3};
+statetype s_boom3	 	= {false,SPR_FBOOM4,6,NULL,NULL,NULL};
+
+statetype s_fboom1      = {false, SPR_FBOOM1,6,NULL,NULL,&s_fboom2};
+statetype s_fboom2      = {false, SPR_FBOOM2,6,NULL,NULL,&s_fboom3};
+statetype s_fboom3      = {false, SPR_FBOOM3,6,NULL,NULL,&s_fboom4};
+statetype s_fboom4      = {false, SPR_FBOOM4,6,NULL,NULL,NULL};
 
 #ifdef SPEAR
 
@@ -300,22 +310,18 @@ boolean ProjectileTryMove (objtype *ob)
 =================
 */
 
-void T_FireProjectile (objtype *ob)
+static void FireProjectileStep (objtype *ob)
 {
 	long	deltax,deltay;
 	int		damage;
 	long	speed;
 	objtype *check;
 
-	speed = (long)ob->speed*tics;
+	speed = ob->speed;			// one tic
 
 	deltax = FixedByFrac(speed,costable[ob->angle]);
 	deltay = -FixedByFrac(speed,sintable[ob->angle]);
 
-	if (deltax>0x6000l)
-		deltax = 0x6000l;
-	if (deltay>0x6000l)
-		deltay = 0x6000l;
 
 	ob->x += deltax;
 	ob->y += deltay;
@@ -325,7 +331,7 @@ void T_FireProjectile (objtype *ob)
 
 	if (!ProjectileTryMove (ob))
 	{
-		ob->state = NULL;		// mark for removal
+		ob->state = &s_fboom1;		// mark for removal
 		return;
 	}
 
@@ -333,7 +339,7 @@ void T_FireProjectile (objtype *ob)
 	{	// hit the player
 		damage = (US_RndT() >>3);
 		TakeDamage (damage,ob);
-		ob->state = NULL;		// mark for removal
+		ob->state = &s_fboom1;		// mark for removal
 		return;
 	}
 
@@ -349,10 +355,17 @@ void T_FireProjectile (objtype *ob)
 				if (deltax < 0x6000l && deltay < 0x6000l)
 				{
 					// found and took the enemies lives
-					DamageActor (check, (US_RndT() >> 2) + 40);	// damager, about 40-95
+					damage = (US_RndT() >> 2) + 40;	// damager, about 40-95
+
+					DamageActor (check, damage);
+
+					if (check->hitpoints > ob->hitpoints)
+					{
 					PlaySoundLocActor(MISSILEHITSND,ob);
-					ob->state = NULL;		// make em dissolve on impact
+					ob->state = &s_fboom1;		// make em dissolve on impact
 					return;
+				}
+
 				}
 			}
 		}
@@ -365,27 +378,40 @@ void T_FireProjectile (objtype *ob)
 /*
 =================
 =
+= T_FireProjectile
+=
+=================
+*/
+
+void T_FireProjectile (objtype *ob)
+{
+	statetype	*start;
+	int			i;
+
+	start = ob->state;
+	for (i = 0;i < tics && ob->state == start;i++)
+		FireProjectileStep (ob);
+}
+
+/*
+=================
+=
 = T_Projectile
 =
 =================
 */
 
-void T_Projectile (objtype *ob)
+static void ProjectileStep (objtype *ob)
 {
 	long	deltax,deltay;
 	int		damage;
 	long	speed;
 	objtype *check;
 
-	speed = (long)ob->speed*tics;
-
+	speed = ob->speed;			// one tic
 	deltax = FixedByFrac(speed,costable[ob->angle]);
 	deltay = -FixedByFrac(speed,sintable[ob->angle]);
 
-	if (deltax>0x6000l)
-		deltax = 0x6000l;
-	if (deltay>0x6000l)
-		deltay = 0x6000l;
 
 	ob->x += deltax;
 	ob->y += deltay;
@@ -408,7 +434,7 @@ void T_Projectile (objtype *ob)
 		}
 #endif
 		else
-			ob->state = NULL;		// mark for removal
+			ob->state = &s_fboom1;		// mark for removal
 
 		return;
 	}
@@ -431,7 +457,20 @@ void T_Projectile (objtype *ob)
 		}
 
 		TakeDamage (damage,ob);
-		ob->state = NULL;		// mark for removal
+		switch (ob->obclass)
+		{
+			case needleobj:
+				ob->state = &s_fboom1;
+				break;
+			case rocketobj:
+			case hrocketobj:
+			case sparkobj:
+				ob->state = &s_boom1;
+				break;
+			case fireobj:
+				ob->state = &s_fboom1;
+				break;
+		}
 		return;
 	}
 
@@ -448,15 +487,22 @@ void T_Projectile (objtype *ob)
 				{
 					// what
 					if (ob->obclass == rocketobj)
-						DamageActor (check, (US_RndT() >> 2) + 100);
+						damage = (US_RndT() >> 2) + 100;
 					else
-						DamageActor (check, (US_RndT() >> 2) + 40);	// 40-95
+						damage = (US_RndT() >> 2) + 40;	// 40-95
+					
+					DamageActor (check, damage);
+
+					if (check->hitpoints > ob->hitpoints)
+					{
 					PlaySoundLocActor(MISSILEHITSND,ob);
 					if (ob->obclass == rocketobj)
 						ob->state = &s_boom1;
 					else
-						ob->state = NULL;		// durr
+						ob->state = &s_fboom1;		// durr
 					return;
+				}
+
 				}
 			}
 		}
@@ -465,6 +511,24 @@ void T_Projectile (objtype *ob)
 	ob->tilex = ob->x >> TILESHIFT;
 	ob->tiley = ob->y >> TILESHIFT;
 
+}
+
+/*
+=================
+=
+= T_Projectile
+=
+=================
+*/
+
+void T_Projectile (objtype *ob)
+{
+	statetype	*start;
+	int			i;
+
+	start = ob->state;
+	for (i = 0;i < tics && ob->state == start;i++)
+		ProjectileStep (ob);
 }
 
 
@@ -2370,7 +2434,7 @@ void SpawnGift (int tilex, int tiley)
 
 	new->obclass = giftobj;
 	new->hitpoints = starthitpoints[gamestate.difficulty][en_gift];
-	new->dir = north;
+	new->dir = nodir;
 	new->flags |= FL_SHOOTABLE|FL_AMBUSH;
 	if (!loadedgame)
 	  gamestate.killtotal++;
@@ -3880,111 +3944,12 @@ boolean	CheckPosition (objtype *ob)
 ===============
 */
 
-void	A_StartDeathCam (objtype *ob)
+void	A_StartDeathCam (void)
 {
-	long	dx,dy;
-	float	fangle;
-	long    xmove,ymove;
-	long	dist;
-	int		temp,i;
-
-	FinishPaletteShifts ();
-
 	VW_WaitVBL (100);
-
-	if (gamestate.victoryflag)
-	{
-		playstate = ex_victorious;				// exit castle tile
-		return;
-	}
-
-	gamestate.victoryflag = true;
-	VW_Bar (0,0,320,200-STATUSLINES,127);
-	FizzleFade(bufferofs,displayofs,320,200-STATUSLINES,70,false);
-
-	PM_UnlockMainMem ();
-	CA_UpLevel ();
-	CacheLump(LEVELEND_LUMP_START,LEVELEND_LUMP_END);
-	#ifdef JAPAN
-	#ifndef JAPDEMO
-	CA_CacheScreen(C_LETSSEEPIC);
-	#endif
-	#else
-	Write(0,7,STR_SEEAGAIN);
-	#endif
-	CA_DownLevel ();
-	PM_CheckMainMem ();
-
-	VW_UpdateScreen ();
-
-	IN_UserInput(300);
-
-//
-// line angle up exactly
-//
-	NewState (player,&s_deathcam);
-
-	player->x = gamestate.killx;
-	player->y = gamestate.killy;
-
-	dx = ob->x - player->x;
-	dy = player->y - ob->y;
-
-	fangle = atan2(dy,dx);			// returns -pi to pi
-	if (fangle<0)
-		fangle = M_PI*2+fangle;
-
-	player->angle = fangle/(M_PI*2)*ANGLES;
-
-//
-// try to position as close as possible without being in a wall
-//
-	dist = 0x14000l;
-	do
-	{
-		xmove = FixedByFrac(dist,costable[player->angle]);
-		ymove = -FixedByFrac(dist,sintable[player->angle]);
-
-		player->x = ob->x - xmove;
-		player->y = ob->y - ymove;
-		dist += 0x1000;
-
-	} while (!CheckPosition (player));
-	plux = player->x >> UNSIGNEDSHIFT;			// scale to fit in unsigned
-	pluy = player->y >> UNSIGNEDSHIFT;
-	player->tilex = player->x >> TILESHIFT;		// scale to tile values
-	player->tiley = player->y >> TILESHIFT;
-
-//
-// go back to the game
-//
-	temp = bufferofs;
-	for (i=0;i<3;i++)
-	{
-		bufferofs = screenloc[i];
-		DrawPlayBorder ();
-	}
-	bufferofs = temp;
-
-	fizzlein = true;
-	switch (ob->obclass)
-	{
-#ifndef SPEAR
-	case schabbobj:
-		NewState (ob,&s_schabbdeathcam);
-		break;
-	case realhitlerobj:
-		NewState (ob,&s_hitlerdeathcam);
-		break;
-	case giftobj:
-		NewState (ob,&s_giftdeathcam);
-		break;
-	case fatobj:
-		NewState (ob,&s_fatdeathcam);
-		break;
-#endif
-	}
-
+	SD_PlaySound(BONUS1SND);
+	SD_WaitSoundDone();
+	playstate = ex_victorious;
 }
 
 #endif

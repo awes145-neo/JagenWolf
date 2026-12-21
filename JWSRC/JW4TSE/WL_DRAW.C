@@ -209,7 +209,6 @@ ansok:;
 //
 void TransformActor (objtype *ob)
 {
-	int ratio;
 	fixed gx,gy,gxt,gyt,nx,ny;
 	long	temp;
 
@@ -286,7 +285,6 @@ void TransformActor (objtype *ob)
 
 boolean TransformTile (int tx, int ty, int *dispx, int *dispheight)
 {
-	int ratio;
 	fixed gx,gy,gxt,gyt,nx,ny;
 	long	temp;
 
@@ -358,9 +356,7 @@ boolean TransformTile (int tx, int ty, int *dispx, int *dispheight)
 
 int	CalcHeight (void)
 {
-	int	transheight;
-	int ratio;
-	fixed gxt,gyt,nx,ny;
+	fixed gxt,gyt,nx;
 	long	gx,gy;
 
 	gx = xintercept-viewx;
@@ -397,64 +393,92 @@ long		postsource;
 unsigned	postx;
 unsigned	postwidth;
 
-void	near ScalePost (void)		// VGA version
+// hand values to asm in scalepost
+static unsigned sp_dst,sp_cnt,sp_c,sp_yd,sp_yw,sp_texseg;
+static byte sp_mask;
+
+void near ScalePost()
 {
-	asm	mov	ax,SCREENSEG
-	asm	mov	es,ax
+   int i,h,yd,c,yw,half,top,bottom,cnt;
+   unsigned x,k;
+   long lc;
 
-	asm	mov	bx,[postx]
-	asm	shl	bx,1
-	asm	mov	bp,WORD PTR [wallheight+bx]		// fractional height (low 3 bits frac)
-	asm	and	bp,0xfff8				// bp = heightscaler*4
-	asm	shr	bp,1
-	asm	cmp	bp,[maxscaleshl2]
-	asm	jle	heightok
-	asm	mov	bp,[maxscaleshl2]
-heightok:
-	asm	add	bp,OFFSET fullscalefarcall
-	//
-	// scale a byte wide strip of wall
-	//
-	asm	mov	bx,[postx]
-	asm	mov	di,bx
-	asm	shr	di,2						// X in bytes
-	asm	add	di,[bufferofs]
+   half = viewheight/2;
 
-	asm	and	bx,3
-	asm	shl	bx,3						// bx = pixel*8+pixwidth
-	asm	add	bx,[postwidth]
+   for(i=0;i<postwidth;i++)
+   {
+      x = postx+i;
+      h = wallheight[x]>>3;
+      if(h<=0) continue;
+      yd = h;
 
-	asm	mov	al,BYTE PTR [mapmasks1-1+bx]	// -1 because no widths of 0
-	asm	mov	dx,SC_INDEX+1
-	asm	out	dx,al						// set bit mask register
-	asm	lds	si,DWORD PTR [postsource]
-	asm	call DWORD PTR [bp]				// scale the line of pixels
+      top = half-h;
+      if(top<0) top=0;
+      bottom = half+h-1;
+      c = h;
+      yw = 127;
 
-	asm	mov	al,BYTE PTR [ss:mapmasks2-1+bx]   // -1 because no widths of 0
-	asm	or	al,al
-	asm	jz	nomore
+      if(bottom>=viewheight)
+      {
+         lc = (long)h - 64L*(bottom-(viewheight-1));
+         if(lc<=0)
+         {
+            k = (unsigned)((-lc)/yd)+1;
+            lc += (long)k*yd;
+            yw -= k;
+         }
+         c = (int)lc;
+         bottom = viewheight-1;
+      }
+      if(yw<0) continue;
 
-	//
-	// draw a second byte for vertical strips that cross two bytes
-	//
-	asm	inc	di
-	asm	out	dx,al						// set bit mask register
-	asm	call DWORD PTR [bp]				// scale the line of pixels
+      cnt = bottom-top+1;
+      if(cnt<=0) continue;
 
-	asm	mov	al,BYTE PTR [ss:mapmasks3-1+bx]	// -1 because no widths of 0
-	asm	or	al,al
-	asm	jz	nomore
-	//
-	// draw a third byte for vertical strips that cross three bytes
-	//
-	asm	inc	di
-	asm	out	dx,al						// set bit mask register
-	asm	call DWORD PTR [bp]				// scale the line of pixels
+      sp_mask = 1<<(x&3);
+      VGAMAPMASK(sp_mask);
 
+      sp_dst = bufferofs+ylookup[bottom]+(x>>2);
+      sp_cnt = cnt;
+      sp_c = c;
+      sp_yd = yd;
+      sp_yw = yw;
+      sp_texseg = *(((unsigned *)&postsource)+1) + ((unsigned)postsource>>4);
 
-nomore:
-	asm	mov	ax,ss
-	asm	mov	ds,ax
+asm	push	si
+asm	push	di
+asm	push	ds
+asm	mov	ax,0xa000
+asm	mov	es,ax
+asm	mov	di,[sp_dst]
+asm	mov	cx,[sp_cnt]
+asm	mov	bx,[sp_c]
+asm	mov	dx,[sp_yd]
+asm	mov	si,[sp_yw]
+asm	mov	ax,[sp_texseg]
+asm	mov	ds,ax
+asm	mov	al,[si]
+spix:
+asm	mov	es:[di],al
+asm	sub	di,80
+asm	dec	cx
+asm	jz	sdone
+asm	sub	bx,64
+asm	jg	spix
+swrap:
+asm	add	bx,dx
+asm	dec	si
+asm	or	bx,bx
+asm	jle	swrap
+asm	or	si,si
+asm	js	sdone
+asm	mov	al,[si]
+asm	jmp	spix
+sdone:
+asm	pop	ds
+asm	pop	di
+asm	pop	si
+   }
 }
 
 void  FarScalePost (void)				// just so other files can call
@@ -479,10 +503,11 @@ void HitVertWall (void)
 	int			wallpic;
 	unsigned	texture;
 
-	texture = (yintercept>>4)&0xfc0;
+	amseen[xtile][(unsigned)(yintercept>>TILESHIFT)] = 1;		// for the automap
+	texture = (yintercept>>2)&0x3f80;
 	if (xtilestep == -1)
 	{
-		texture = 0xfc0-texture;
+		texture = 0x3f80-texture;
 		xintercept += TILEGLOBAL;
 	}
 	wallheight[pixx] = CalcHeight();
@@ -552,11 +577,12 @@ void HitHorizWall (void)
 	int			wallpic;
 	unsigned	texture;
 
-	texture = (xintercept>>4)&0xfc0;
+	amseen[(unsigned)(xintercept>>TILESHIFT)][ytile] = 1;		// for the automap
+	texture = (xintercept>>2)&0x3f80;
 	if (ytilestep == -1)
 		yintercept += TILEGLOBAL;
 	else
-		texture = 0xfc0-texture;
+		texture = 0x3f80-texture;
 	wallheight[pixx] = CalcHeight();
 
 	if (lastside==0 && lastintercept == ytile && lasttilehit == tilehit)
@@ -621,8 +647,9 @@ void HitHorizDoor (void)
 {
 	unsigned	texture,doorpage,doornum;
 
+	amseen[(unsigned)(xintercept>>TILESHIFT)][ytile] = 1;		// for the automap
 	doornum = tilehit&0x7f;
-	texture = ( (xintercept-doorposition[doornum]) >> 4) &0xfc0;
+	texture = ( (xintercept-doorposition[doornum]) >> 2) &0x3f80;
 
 	wallheight[pixx] = CalcHeight();
 
@@ -693,8 +720,9 @@ void HitVertDoor (void)
 {
 	unsigned	texture,doorpage,doornum;
 
+	amseen[xtile][(unsigned)(yintercept>>TILESHIFT)] = 1;		// for the automap
 	doornum = tilehit&0x7f;
-	texture = ( (yintercept-doorposition[doornum]) >> 4) &0xfc0;
+	texture = ( (yintercept-doorposition[doornum]) >> 2) &0x3f80;
 
 	wallheight[pixx] = CalcHeight();
 
@@ -769,13 +797,14 @@ void HitHorizPWall (void)
 	int			wallpic;
 	unsigned	texture,offset;
 
-	texture = (xintercept>>4)&0xfc0;
+	amseen[(unsigned)(xintercept>>TILESHIFT)][ytile] = 1;		// for the automap
+	texture = (xintercept>>2)&0x3f80;
 	offset = pwallpos<<10;
 	if (ytilestep == -1)
 		yintercept += TILEGLOBAL-offset;
 	else
 	{
-		texture = 0xfc0-texture;
+		texture = 0x3f80-texture;
 		yintercept += offset;
 	}
 
@@ -833,12 +862,13 @@ void HitVertPWall (void)
 	int			wallpic;
 	unsigned	texture,offset;
 
-	texture = (yintercept>>4)&0xfc0;
+	amseen[xtile][(unsigned)(yintercept>>TILESHIFT)] = 1;		// for the automap
+	texture = (yintercept>>2)&0x3f80;
 	offset = pwallpos<<10;
 	if (xtilestep == -1)
 	{
 		xintercept += TILEGLOBAL-offset;
-		texture = 0xfc0-texture;
+		texture = 0x3f80-texture;
 	}
 	else
 		xintercept += offset;
@@ -954,13 +984,13 @@ asm	out	dx,al
 unsigned vgaCeiling[]=
 {
 #ifndef SPEAR
- 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0xbfbf,
- 0x4e4e,0x4e4e,0x4e4e,0x1d1d,0x8d8d,0x4e4e,0x1d1d,0x2d2d,0x1d1d,0x8d8d,
- 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x2d2d,0xdddd,0x1d1d,0x1d1d,0x9898,
+ 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,
+ 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,
+ 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,
 
- 0x1d1d,0x9d9d,0x2d2d,0xdddd,0xdddd,0x9d9d,0x2d2d,0x4d4d,0x1d1d,0xdddd,
- 0x7d7d,0x1d1d,0x2d2d,0x2d2d,0xdddd,0xd7d7,0x1d1d,0x1d1d,0x1d1d,0x2d2d,
- 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0xdddd,0xdddd,0x7d7d,0xdddd,0xdddd,0xdddd
+ 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,
+ 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,
+ 0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d,0x1d1d
 #else
  0x6f6f,0x4f4f,0x1d1d,0xdede,0xdfdf,0x2e2e,0x7f7f,0x9e9e,0xaeae,0x7f7f,
  0x1d1d,0xdede,0xdfdf,0xdede,0xdfdf,0xdede,0xe1e1,0xdcdc,0x2e2e,0x1d1d,0xdcdc
@@ -1000,7 +1030,7 @@ asm	mov	es,[screenseg]
 asm	mov	di,[bufferofs]
 asm	mov	ax,[ceiling]
 
-asm xor ch,ch // from Ripper on DieHard Wolfers, can cause whole display to fill with bg color
+asm xor ch,ch // from Ripper on DieHard Wolfers, fix in case the whole display fills with bg color
 
 toploop:
 asm	mov	cl,bl
@@ -1011,7 +1041,7 @@ asm	jnz	toploop
 
 asm	mov	bh,BYTE PTR [viewheight]
 asm	shr	bh,1					// half height
-asm	mov	ax,0xd6d6
+asm	mov	ax,0xd7d7
 
 bottomloop:
 asm	mov	cl,bl
@@ -1081,10 +1111,8 @@ visobj_t	vislist[MAXVISABLE],*visptr,*visstep,*farthest;
 
 void DrawScaleds (void)
 {
-	int 		i,j,least,numvisable,height;
-	memptr		shape;
+	int 		i,least,numvisable,height;
 	byte		*tilespot,*visspot;
-	int			shapenum;
 	unsigned	spotloc;
 
 	statobj_t	*statptr;
@@ -1216,7 +1244,7 @@ void DrawPlayerWeapon (void)
 	if (gamestate.victoryflag)
 	{
 		if (player->state == &s_deathcam && (TimeCount&32) )
-			SimpleScaleShape(viewwidth/2,SPR_DEATHCAM,viewheight+1);
+			SimpleScaleShape(viewwidth/2,SPR_DEATHCAM,128);
 		return;
 	}
 #endif
@@ -1224,11 +1252,13 @@ void DrawPlayerWeapon (void)
 	if (gamestate.weapon != -1)
 	{
 		shapenum = weaponscale[gamestate.weapon]+gamestate.weaponframe;
-		SimpleScaleShape(viewwidth/2,shapenum,viewheight+1);
+		bufferofs += 2880;
+		SimpleScaleShape(viewwidth/2,shapenum,128);
+		bufferofs -= 2880;
 	}
 
 	if (demorecord || demoplayback)
-		SimpleScaleShape(viewwidth/2,SPR_DEMO,viewheight+1);
+		SimpleScaleShape(viewwidth/2,SPR_DEMO,128);
 }
 
 
@@ -1245,7 +1275,7 @@ void DrawPlayerWeapon (void)
 
 void CalcTics (void)
 {
-	long	newtime,oldtimecount;
+	long	newtime;
 
 //
 // calculate tics since last refresh for adaptive timing
@@ -1345,10 +1375,19 @@ void WallRefresh (void)
 
 void	ThreeDRefresh (void)
 {
-	int tracedir;
-
 // this wouldn't need to be done except for my debugger/video wierdness
 	outportb (SC_INDEX,SC_MAPMASK);
+
+
+// the page we're about to draw into was on screen two flips ago.
+
+	if (tics < 2)
+	{
+		while (inportb (STATUS_REGISTER_1) & 8)
+			;
+		while (!(inportb (STATUS_REGISTER_1) & 8))
+			;
+	}
 
 //
 // clear out the traced array
@@ -1388,6 +1427,16 @@ asm	rep stosw
 	}
 
 	bufferofs -= screenofs;
+	
+
+// draw HUD
+
+	DrawFace();
+	DrawHealth();
+	DrawAmmo();
+	DrawKeys();
+	DrawWeapon();
+
 	displayofs = bufferofs;
 
 	asm	cli
@@ -1406,13 +1455,275 @@ asm	rep stosw
 
 	frameon++;
 	PM_NextFrame();
-	DrawFace();
-	DrawHealth();
-	DrawAmmo();
-	DrawKeys();
-	DrawWeapon();
 }
 
 
 //===========================================================================
 
+
+/*
+=============================================================================
+
+						 JAGUAR AUTOMAP
+
+=============================================================================
+*/
+
+byte	far amseen[MAPSIZE][MAPSIZE];	// tiles the renderer has drawn
+
+#define AM_TILE		8			// tile size
+#define AM_SIZE		(MAPSIZE*AM_TILE) // automap size
+#define AM_PAN		2			// pan tics
+#define AM_TEXTX	8			// text x offset
+#define AM_TEXTY	8			// text y offset
+#define AM_ARROW	1			// player dir sprites
+#define AM_VDOOR	9			// vert door def
+#define AM_HDOOR	10			// horiz door def
+#define AM_WALL		11			// walls def
+#define AM_ICONS	(AM_WALL+64)
+
+byte far am_doorpic[2][64] =
+{
+	{0,0,0,252,123,0,0,0,0,0,252,122,122,122,0,0,0,0,252,122,121,122,0,0,0,0,252,122,121,122,0,0,0,0,252,122,121,122,0,0,0,0,252,122,121,122,0,0,0,0,252,122,122,122,0,0,0,0,0,252,123,0,0,0},
+	{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,122,122,122,122,122,122,0,123,122,121,121,121,121,122,123,252,122,122,122,122,122,122,252,0,252,252,252,252,252,252,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+};
+
+byte far am_arrowpic[8][64] =
+{
+	{255,255,255,255,71,255,255,255,255,255,255,76,73,71,255,255,255,255,76,73,73,73,71,255,255,77,77,77,71,73,77,77,255,255,255,77,71,73,255,255,255,255,255,77,71,73,255,255,255,255,255,77,71,73,255,255,255,255,255,255,255,255,255,255},
+	{255,255,255,255,255,255,255,255,255,255,76,72,72,71,71,255,255,255,255,76,72,75,71,255,255,255,76,71,75,72,73,255,255,76,72,75,72,77,73,255,255,77,75,72,77,255,73,255,255,255,77,77,255,255,255,255,255,255,255,255,255,255,255,255},
+	{255,255,255,255,255,255,255,255,255,255,255,255,77,255,255,255,255,255,255,255,77,76,255,255,255,77,77,77,77,73,76,255,255,71,71,71,71,73,73,71,255,73,73,73,73,73,71,255,255,255,255,255,77,71,255,255,255,255,255,255,77,255,255,255},
+	{255,255,255,255,255,255,255,255,255,255,77,76,255,255,255,255,255,77,75,72,76,255,76,255,255,77,72,75,71,76,72,255,255,255,77,72,75,72,72,255,255,255,255,77,72,75,71,255,255,255,73,73,73,71,71,255,255,255,255,255,255,255,255,255},
+	{255,255,255,73,71,77,255,255,255,255,255,73,71,77,255,255,255,255,255,73,71,77,255,255,255,77,77,73,71,77,77,77,255,255,71,73,73,73,76,255,255,255,255,71,73,76,255,255,255,255,255,255,71,255,255,255,255,255,255,255,255,255,255,255},
+	{255,255,255,255,255,255,255,255,255,255,255,255,77,77,255,255,255,73,255,77,72,75,77,255,255,73,77,72,75,72,76,255,255,73,72,75,71,76,255,255,255,71,75,72,76,255,255,255,255,71,71,72,72,76,255,255,255,255,255,255,255,255,255,255},
+	{255,255,255,255,77,255,255,255,255,255,255,71,77,255,255,255,255,255,71,73,73,73,73,73,255,71,73,73,71,71,71,71,255,255,76,73,77,77,77,77,255,255,255,76,77,255,255,255,255,255,255,255,77,255,255,255,255,255,255,255,255,255,255,255},
+	{255,255,255,255,255,255,255,255,255,71,71,73,73,73,255,255,255,71,75,72,77,255,255,255,255,72,72,75,72,77,255,255,255,72,76,71,75,72,77,255,255,76,255,76,72,75,77,255,255,255,255,255,76,77,255,255,255,255,255,255,255,255,255,255},
+};
+
+memptr		am_seg;
+byte		far *am_icon;
+byte		far *am_cell;
+
+
+/*
+=====================
+=
+= AM_BuildWall
+=
+=====================
+*/
+
+void AM_BuildWall (int tile)
+{
+	byte	far *page,far *dest;
+	int		x,y;
+
+	page = MK_FP((unsigned)PM_GetPage (horizwall[tile]),0);
+	dest = am_icon + (AM_WALL+tile)*64;
+	for (y=0;y<AM_TILE;y++)
+		for (x=0;x<AM_TILE;x++)
+			dest[y*AM_TILE+x] = page[(x*16+8)*128 + y*16+8];
+}
+
+
+/*
+=====================
+=
+= AM_BuildMap
+=
+=====================
+*/
+
+void AM_BuildMap (void)
+{
+	int		x,y,t,i;
+	byte	built[64];
+
+	_fmemset (am_icon,0,AM_ICONS*64);
+	for (i=0;i<8;i++)
+		for (t=0;t<64;t++)
+			am_icon[(AM_ARROW+i)*64+t] = am_arrowpic[i][t] == 255 ? 0 : am_arrowpic[i][t];
+	_fmemcpy (am_icon+AM_VDOOR*64,am_doorpic[0],64);
+	_fmemcpy (am_icon+AM_HDOOR*64,am_doorpic[1],64);
+
+	memset (built,0,sizeof(built));
+	_fmemset (am_cell,0,MAPSIZE*MAPSIZE);
+	for (y=0;y<MAPSIZE;y++)
+		for (x=0;x<MAPSIZE;x++)
+		{
+			if (!amseen[x][y] || !(t = tilemap[x][y]))
+				continue;
+			if ((t & 0xc0) == 0x80)
+				am_cell[y*MAPSIZE+x] = doorobjlist[t&0x7f].vertical ? AM_VDOOR : AM_HDOOR;
+			else if ((t &= 63) != 0)
+			{
+				if (!built[t])
+				{
+					AM_BuildWall (t);
+					built[t] = true;
+				}
+				am_cell[y*MAPSIZE+x] = AM_WALL+t;
+			}
+		}
+
+	i = ((90-player->angle+360+22)%360)/45;
+	am_cell[player->tiley*MAPSIZE+player->tilex] = AM_ARROW+i;
+}
+
+
+/*
+=====================
+=
+= AM_Draw
+=
+= Draws the 512x512 map with its corner at orgx,orgy on screen
+=
+=====================
+*/
+
+void AM_Draw (int orgx, int orgy)
+{
+	int		plane,sy,bx,mx,my;
+	byte	mask,icon;
+	byte	far *dest,far *row,far *pix;
+
+	for (plane=0;plane<4;plane++)
+	{
+		mask = 1<<plane;
+		VGAMAPMASK(mask);
+		for (sy=0;sy<200;sy++)
+		{
+			dest = MK_FP(SCREENSEG,bufferofs+ylookup[sy]);
+			my = orgy+sy;
+			if (my < 0 || my >= AM_SIZE)
+			{
+				_fmemset (dest,0,SCREENWIDTH);
+				continue;
+			}
+			row = am_cell + (my>>3)*MAPSIZE;
+			pix = am_icon + ((my&7)<<3);
+			mx = orgx+plane;
+			for (bx=0;bx<SCREENWIDTH;bx++,mx+=4)
+			{
+				if (mx < 0 || mx >= AM_SIZE || !(icon = row[mx>>3]))
+					dest[bx] = 0;
+				else
+					dest[bx] = pix[((unsigned)icon<<6)+(mx&7)];
+			}
+		}
+	}
+	VGAMAPMASK(15);
+}
+
+
+/*
+=====================
+=
+= Automap
+=
+=====================
+*/
+
+void Automap (void)
+{
+	int		orgx,orgy,dx,dy;
+	long	lasttime,t;
+	boolean	redraw,fadein;
+	byte	scan;
+	char	str[40],num[8];
+
+	FinishPaletteShifts ();					// drop any flash; it comes back after
+	VW_FadeOut ();
+
+	PM_UnlockMainMem ();					// let the buffer push out wall pages
+	MM_GetPtr (&am_seg,(long)AM_ICONS*64+MAPSIZE*MAPSIZE);
+	MM_SetLock (&am_seg,true);
+	JB_BuildFont ();						// for the header
+	PM_CheckMainMem ();						// note what was pushed out, relock the rest
+	am_icon = MK_FP((unsigned)am_seg,0);
+	am_cell = am_icon + AM_ICONS*64;
+	AM_BuildMap ();
+
+	strcpy (str,"Mission: ");
+	strcat (str,itoa (JI_MapMission (),num,10));
+	strcat (str,"  Floor: ");
+	strcat (str,itoa (JI_MapFloor (),num,10));
+
+	orgx = (int)(player->x>>13) - 160;
+	orgy = (int)(player->y>>13) - 100;
+
+	while (Keyboard[sc_Slash])
+		;
+	IN_ClearKeysDown ();
+
+	redraw = true;
+	fadein = true;
+	lasttime = TimeCount;
+	do
+	{
+		if (redraw)
+		{
+			AM_Draw (orgx,orgy);
+			JB_DrawString (AM_TEXTX,AM_TEXTY,str);
+			displayofs = bufferofs;
+			VW_SetScreen (displayofs,0);
+			bufferofs += SCREENSIZE;
+			if (bufferofs > PAGE3START)
+				bufferofs = PAGE1START;
+			redraw = false;
+			if (fadein)
+			{
+				VW_FadeIn ();
+				fadein = false;
+				lasttime = TimeCount;
+			}
+		}
+
+		t = TimeCount-lasttime;
+		if (t)
+		{
+			lasttime += t;
+			if (t > 10)
+				t = 10;
+			dx = dy = 0;
+			if (Keyboard[sc_LeftArrow])
+				dx -= AM_PAN*(int)t;
+			if (Keyboard[sc_RightArrow])
+				dx += AM_PAN*(int)t;
+			if (Keyboard[sc_UpArrow])
+				dy -= AM_PAN*(int)t;
+			if (Keyboard[sc_DownArrow])
+				dy += AM_PAN*(int)t;
+			if (dx || dy)
+			{
+				orgx += dx;
+				orgy += dy;
+				if (orgx < -160)
+					orgx = -160;
+				if (orgx > AM_SIZE-160)
+					orgx = AM_SIZE-160;
+				if (orgy < -100)
+					orgy = -100;
+				if (orgy > AM_SIZE-100)
+					orgy = AM_SIZE-100;
+				redraw = true;
+			}
+		}
+
+		scan = LastScan;
+	} while (scan != sc_Slash && scan != sc_Escape && scan != sc_Return
+		&& scan != sc_Space && scan != sc_Control && scan != sc_Alt);
+
+	while (Keyboard[scan])
+		;
+	IN_ClearKeysDown ();
+
+	VW_FadeOut ();
+	MM_SetLock (&am_seg,false);
+	MM_FreePtr (&am_seg);
+	JB_FreeFont ();
+	PM_CheckMainMem ();						// give the space back to wall pages
+
+	ThreeDRefresh ();
+	VW_FadeIn ();
+}

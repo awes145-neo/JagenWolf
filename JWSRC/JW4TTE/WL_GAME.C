@@ -200,7 +200,7 @@ void ClearMemory (void)
 
 void ScanInfoPlane (void)
 {
-	unsigned	x,y,i,j;
+	unsigned	x,y;
 	int			tile;
 	unsigned	far	*start;
 
@@ -628,9 +628,11 @@ void ScanInfoPlane (void)
 
 void SetupGameLevel (void)
 {
-	int	x,y,i;
-	unsigned	far *map,tile,spot;
+	int	x,y;
+	unsigned	far *map,tile;
 
+
+	_fmemset (amseen,0,sizeof(amseen));		// the automap starts blank
 
 	if (!loadedgame)
 	{
@@ -871,7 +873,7 @@ void DrawPlayBorder (void)
 
 void DrawPlayScreen (void)
 {
-	int	i,j,p,m;
+	int	i;
 	unsigned	temp;
 
 	VW_FadeOut ();
@@ -941,10 +943,14 @@ void FinishDemoRecord (void)
 	demoptr = ((char far *)demobuffer)+1;
 	*(unsigned far *)demoptr = length;
 
+	CA_CacheGrChunk(STARTFONT);		// may have been purged while playing
+	fontnumber=0;
+	SETFONTCOLOR(0,15);				// black on the white window
 	CenterWindow(24,3);
 	PrintY+=6;
 	US_Print(" Demo number (0-9):");
 	VW_UpdateScreen();
+	VW_FadeIn ();					// the screen was faded out after playing
 
 	if (US_LineInput (px,py,str,NULL,true,2,0))
 	{
@@ -958,6 +964,7 @@ void FinishDemoRecord (void)
 
 
 	MM_FreePtr (&demobuffer);
+	VW_FadeOut ();					// leave it faded, as RecordDemo says
 }
 
 //==========================================================================
@@ -976,11 +983,12 @@ void RecordDemo (void)
 {
 	int level,esc;
 
-	CenterWindow(26,3);
-	PrintY+=6;
 	CA_CacheGrChunk(STARTFONT);
 	fontnumber=0;
-	US_Print("  Demo which level(1-10):");
+	SETFONTCOLOR(0,15);				// black on the white window
+	CenterWindow(26,3);
+	PrintY+=6;
+	US_Print("  Demo which level(1-60):");
 	VW_UpdateScreen();
 	VW_FadeIn ();
 	esc = !US_LineInput (px,py,str,NULL,true,2,0);
@@ -989,6 +997,8 @@ void RecordDemo (void)
 
 	level = atoi (str);
 	level--;
+	if (level < 0 || level >= NUMMAPS || !mapheaderseg[level])
+		return;						// no such map
 
 	SETFONTCOLOR(0,15);
 	VW_FadeOut ();
@@ -1003,15 +1013,15 @@ void RecordDemo (void)
 
 	StartDemoRecord (level);
 
-	DrawPlayScreen ();
-	VW_FadeIn ();
-
 	startgame = false;
 	demorecord = true;
 
 	SetupGameLevel ();
 	StartMusic ();
 	PM_CheckMainMem ();
+
+	DrawPlayScreen ();
+	VW_FadeIn ();
 	fizzlein = true;
 
 	PlayLoop ();
@@ -1066,18 +1076,28 @@ void PlayDemo (int demonumber)
 	demoptr++;
 	lastdemoptr = demoptr-4+length;
 
+	if (gamestate.mapon >= NUMMAPS || !mapheaderseg[gamestate.mapon])
+	{
+#ifdef DEMOSEXTERN
+		UNCACHEGRCHUNK(dems[demonumber]);
+#else
+		MM_FreePtr (&demobuffer);
+#endif
+		return;
+	}
+
 	VW_FadeOut ();
 
 	SETFONTCOLOR(0,15);
-	DrawPlayScreen ();
-	VW_FadeIn ();
-
 	startgame = false;
 	demoplayback = true;
 
 	SetupGameLevel ();
 	StartMusic ();
 	PM_CheckMainMem ();
+
+	DrawPlayScreen ();
+	VW_FadeIn ();
 	fizzlein = true;
 
 	PlayLoop ();
@@ -1121,9 +1141,7 @@ void Died (void)
 	gamestate.weapon = -1;			// take away weapon
 	
 	SD_PlaySound (PLAYERDEATHSND);
-//
-// i should honestly get rid of this cause i don't use the enemy swingaround to begin with
-//
+
 	dx = killerobj->x - player->x;
 	dy = player->y - killerobj->y;
 
@@ -1164,6 +1182,7 @@ void Died (void)
 			if (player->angle >= ANGLES)
 				player->angle -= ANGLES;
 
+			ThreeDRefresh ();
 			CalcTics ();
 		} while (curangle != iangle);
 	}
@@ -1185,6 +1204,7 @@ void Died (void)
 			if (player->angle < 0)
 				player->angle += ANGLES;
 
+			ThreeDRefresh ();
 			CalcTics ();
 		} while (curangle != iangle);
 	}
@@ -1203,7 +1223,7 @@ void Died (void)
 		gamestate.ammo = 25;
 		gamestate.rockets = 0;
 		gamestate.fuel = 0;
-		gamestate.maxammo = 99;
+	gamestate.maxammo = 150;
 		gamestate.hasweapon[wp_knife] = true;
 		gamestate.hasweapon[wp_pistol] = true;
 		gamestate.hasweapon[wp_machinegun] = false;
@@ -1234,8 +1254,6 @@ void Died (void)
 
 void GameLoop (void)
 {
-	int i,xl,yl,xh,yh;
-	char num[20];
 	boolean	died;
 #ifdef MYPROFILE
 	clock_t start,end;
@@ -1243,6 +1261,7 @@ void GameLoop (void)
 
 restartgame:
 	ClearMemory ();
+	VW_FadeOut ();
 
 
 	SETFONTCOLOR(0,15);
@@ -1427,20 +1446,26 @@ startplayloop:
 		case ex_died:
 			Died ();
 			died = true;			// don't "get psyched!"
+			ClearMemory ();			// unlock the page manager so the level can be cached again
 
 			// ermmmm
 			break;				// more lives
 
 		case ex_victorious:
-
-#ifndef SPEAR
+			//
+			// same level intermission schtick but not the YOU WIN!!!!!!!!!!!!
+			//
+			gamestate.keys = 0;
+			DrawKeys ();
 			VW_FadeOut ();
-#else
-			VL_FadeOut (0,255,0,17,17,300);
-#endif
 			ClearMemory ();
 
-			Victory ();
+			LevelCompleted ();
+			ClearMemory ();
+
+			EndText ();
+			if (gamestate.episode == 5)
+				CastScreen ();		// only after the last episode
 
 			ClearMemory ();
 

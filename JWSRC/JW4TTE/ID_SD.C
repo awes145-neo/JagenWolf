@@ -40,6 +40,9 @@
 #pragma	hdrstop
 #pragma	warn	-pia
 
+#undef PMPageSize
+#define PMPageSize 4096
+
 #ifdef	nil
 #undef	nil
 #endif
@@ -69,6 +72,7 @@ extern	void interrupt	SDL_t0ExtremeAsmService(void),
 	boolean		SoundSourcePresent,
 				AdLibPresent,
 				SoundBlasterPresent,SBProPresent,
+				MPUPresent,
 				NeedsDigitized,NeedsMusic,
 				SoundPositioned;
 	SDMode		SoundMode;
@@ -95,6 +99,7 @@ static	char			*ParmStrings[] =
 							"ss1",
 							"ss2",
 							"ss3",
+							"nompu",
 							nil
 						};
 static	void			(*SoundUserHook)(void);
@@ -167,6 +172,15 @@ static	word			sqMode,sqFadeStep;
 		word			far *sqHack,far *sqHackPtr,sqHackLen,sqHackSeqLen;
 		long			sqHackTime;
 
+//	mid variables
+		word			mdPort = mdDefaultPort;
+static	boolean			mdNoCheck;
+static	memptr			mdSong;					// current song
+static	MIDITrack		mdTracks[mdMaxTracks];
+static	word			mdNumTracks,mdDivision;	// div = tics/(1/4)note
+		longword		mdTime;					// position
+static	longword		mdTickAcc,mdTickStep,mdTickDiv;
+
 //	Internal routines
         void interrupt  SDL_SBService (void);
 		void			SDL_DigitizedDone(void);
@@ -227,6 +241,7 @@ SDL_SetTimerSpeed(void)
 	else if
 	(
 		(MusicMode == smm_AdLib)
+	||	(MusicMode == smm_MIDI)
 	||	((DigiMode == sds_SoundSource) && DigiPlaying)
 	)
 	{
@@ -727,7 +742,7 @@ SDL_ShutSS(void)
 //
 //	SDL_CheckSS() - Checks to see if a Sound Source is present at the
 //		location specified by the sound source variables
-//
+// ohhh shit we got CheckSS before the game starts, everyone run!!!!
 ///////////////////////////////////////////////////////////////////////////
 static boolean
 SDL_CheckSS(void)
@@ -967,6 +982,8 @@ asm	popf
 //
 //	Stuff for digitized sounds
 //
+static	boolean		DigiLocked;		// sound pages' memory blocks are locked
+
 memptr
 SDL_LoadDigiSegment(word page)
 {
@@ -984,6 +1001,8 @@ asm	out	dx,al
 
 	addr = PM_GetSoundPage(page);
 	PM_SetPageLock(PMSoundStart + page,pml_Locked);
+	PM_LockDigiPage(PMSoundStart + page,true);
+	DigiLocked = true;
 
 #if 0	// for debugging
 asm	mov	dx,STATUS_REGISTER_1
@@ -1051,7 +1070,11 @@ asm	cli
 asm	popf
 
 	for (i = DigiLastStart;i < DigiLastEnd;i++)
+	{
+		PM_LockDigiPage(i + PMSoundStart,false);
 		PM_SetPageLock(i + PMSoundStart,pml_Unlocked);
+	}
+	DigiLocked = false;
 	DigiLastStart = 1;
 	DigiLastEnd = 0;
 }
@@ -1059,6 +1082,18 @@ asm	popf
 void
 SD_Poll(void)
 {
+	int	i;
+
+	//
+	// once a sound has finished, let its memory blocks move again
+	//
+	if (DigiLocked && !DigiPlaying)
+	{
+		for (i = DigiLastStart;i < DigiLastEnd;i++)
+			PM_LockDigiPage(i + PMSoundStart,false);
+		DigiLocked = false;
+	}
+
 	if (DigiLeft && !DigiNextAddr)
 	{
 		DigiNextLen = (DigiLeft >= PMPageSize)? PMPageSize : (DigiLeft % PMPageSize);
@@ -1566,21 +1601,22 @@ SDL_DetectAdLib(void)
 {
 	byte	status1,status2;
 	int		i;
+	long	wait;
 
 	alOut(4,0x60);	// Reset T1 & T2
 	alOut(4,0x80);	// Reset IRQ
 	status1 = readstat();
 	alOut(2,0xff);	// Set timer 1
 	alOut(4,0x21);	// Start timer 1
-#if 0
-	SDL_Delay(TimerDelay100);
-#else
-asm	mov	dx,0x388
-asm	mov	cx,100
-usecloop:
-asm	in	al,dx
-asm	loop usecloop
-#endif
+
+	//
+	// wait for the AdLib to be detected, otherwise
+	// skip if there isn't one. reason why is that fast cycles may cut
+	// off detection
+	//
+	for (wait = 0;wait < 0x40000l;wait++)
+		if ((readstat() & 0xe0) == 0xc0)
+			break;
 
 	status2 = readstat();
 	alOut(4,0x60);
@@ -1743,6 +1779,413 @@ SDL_StartDevice(void)
 	SoundNumber = SoundPriority = 0;
 }
 
+//
+//	midi time!!!!!!!!!!!!!!!!!
+//
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDOut() - sends midi data to the MPU
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDOut(byte value)
+{
+	word	timeout;
+
+	for (timeout = 0xffff;timeout;timeout--)	// hold until MPU can take it
+		if (!(inportb(mdPort + 1) & 0x40))
+			break;
+	outportb(mdPort,value);
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDCommand() - send a command to the MPU and return true if yes
+//
+///////////////////////////////////////////////////////////////////////////
+static boolean
+SDL_MDCommand(byte command)
+{
+	word	timeout;
+
+	for (timeout = 0xffff;timeout;timeout--)
+		if (!(inportb(mdPort + 1) & 0x40))
+			break;
+	outportb(mdPort + 1,command);
+
+	for (timeout = 0xffff;timeout;timeout--)
+		if (!(inportb(mdPort + 1) & 0x80))		// Is there a byte to read?
+			if (inportb(mdPort) == 0xfe)		// Yes - is it the acknowledge?
+				return(true);
+
+	return(false);
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_DetectMPU() - put MPU in UART if detected
+//
+///////////////////////////////////////////////////////////////////////////
+static boolean
+SDL_DetectMPU(void)
+{
+	// if it's already in UART send twice
+	if (!SDL_MDCommand(0xff))
+		if (!SDL_MDCommand(0xff))
+			return(false);
+
+	SDL_MDCommand(0x3f);	// send to UART
+
+	return(true);
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_ShutMPU() - remove the MPU from its UART
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_ShutMPU(void)
+{
+	SDL_MDCommand(0xff);
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDNotesOff() - midi shush
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDNotesOff(void)
+{
+	word	i;
+
+	for (i = 0;i < 16;i++)
+	{
+		SDL_MDOut(0xb0 + i);	// change
+		SDL_MDOut(64);			// sus pdl up
+		SDL_MDOut(0);
+		SDL_MDOut(0xb0 + i);
+		SDL_MDOut(123);			// notes off
+		SDL_MDOut(0);
+		SDL_MDOut(0xb0 + i);
+		SDL_MDOut(120);			// sound GONE.........
+		SDL_MDOut(0);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDResetControllers() - put everything back before something else starts
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDResetControllers(void)
+{
+	word	i;
+
+	for (i = 0;i < 16;i++)
+	{
+		SDL_MDOut(0xb0 + i);
+		SDL_MDOut(121);			// reset
+		SDL_MDOut(0);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDSetTempo() - set the song speed
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDSetTempo(longword tempo)
+{
+	if (!tempo)
+		tempo = 500000;		// 120 bpm
+
+	mdTickStep = (longword)mdDivision * 10000;
+	mdTickDiv = tempo * 7;
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDReadVar() - read var length number
+//
+///////////////////////////////////////////////////////////////////////////
+static longword
+SDL_MDReadVar(MIDITrack *track)
+{
+	longword	value;
+	byte		b;
+
+	value = 0;
+	do
+	{
+		if (track->data >= track->end)
+			break;
+		b = *track->data++;
+		value = (value << 7) + (b & 0x7f);
+	} while (b & 0x80);
+
+	return(value);
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDSkip() - skip over length
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDSkip(MIDITrack *track,longword length)
+{
+	if (length >= (word)(track->end - track->data))
+		track->data = track->end;
+	else
+		track->data += (word)length;
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDRewind() - set all tracks to the start
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDRewind(void)
+{
+	word		i;
+	MIDITrack	*track;
+
+	for (i = 0,track = mdTracks;i < mdNumTracks;i++,track++)
+	{
+		track->data = track->start;
+		track->status = 0;
+		track->done = false;
+		track->nexttime = SDL_MDReadVar(track);
+	}
+
+	mdTime = 0;
+	mdTickAcc = 0;
+	SDL_MDSetTempo(500000);	// until ok
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDEvent() - read the next event and time it
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDEvent(MIDITrack *track)
+{
+	byte		status,type;
+	longword	length;
+
+	if (track->data >= track->end)
+	{
+		track->done = true;
+		return;
+	}
+
+	status = *track->data;
+	if (status & 0x80)
+		track->data++;
+	else
+		status = track->status;		// running, use last
+
+	if (!(status & 0x80))			// data with no status
+	{
+		track->done = true;
+		return;
+	}
+
+	if (status < 0xf0)
+	{
+		// channel msg
+		track->status = status;
+		SDL_MDOut(status);
+		SDL_MDOut(*track->data++);
+		if ((status & 0xe0) != 0xc0)	// everything, but a pgrm change/chnl
+			SDL_MDOut(*track->data++);	//	has a 2 byte
+	}
+	else if (status == 0xff)
+	{
+		// meta
+		type = *track->data++;
+		length = SDL_MDReadVar(track);
+		if ((type == 0x51) && (length == 3))
+			SDL_MDSetTempo(((longword)track->data[0] << 16)
+				+ ((word)track->data[1] << 8) + track->data[2]);
+		else if (type == 0x2f)
+			track->done = true;
+		SDL_MDSkip(track,length);
+	}
+	else
+	{
+		length = SDL_MDReadVar(track);
+		SDL_MDSkip(track,length);
+	}
+
+	if (!track->done)
+	{
+		if (track->data >= track->end)
+			track->done = true;
+		else
+			track->nexttime += SDL_MDReadVar(track);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDService() - called by timer while music is on
+//
+///////////////////////////////////////////////////////////////////////////
+void
+SDL_MDService(void)
+{
+	word		i;
+	boolean		playing;
+	MIDITrack	*track;
+
+	if (!mdNumTracks)
+		return;
+
+	mdTickAcc += mdTickStep;
+	while (mdTickAcc >= mdTickDiv)
+	{
+		mdTickAcc -= mdTickDiv;
+		mdTime++;
+	}
+
+	playing = false;
+	for (i = 0,track = mdTracks;i < mdNumTracks;i++,track++)
+	{
+		while (!track->done && (track->nexttime <= mdTime))
+			SDL_MDEvent(track);
+		if (!track->done)
+			playing = true;
+	}
+
+	if (!playing)
+	{
+		SDL_MDNotesOff();
+		SDL_MDRewind();
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDFreeSong() - frees the MID, locked otherwise
+//
+///////////////////////////////////////////////////////////////////////////
+static void
+SDL_MDFreeSong(void)
+{
+	mdNumTracks = 0;
+	if (mdSong)
+	{
+		MM_SetLock(&mdSong,false);
+		MM_FreePtr(&mdSong);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
+//	SDL_MDLoadSong() - loads a song and finds tracks
+//
+///////////////////////////////////////////////////////////////////////////
+static boolean
+SDL_MDLoadSong(char *filename)
+{
+	int			handle;
+	long		size;
+	word		i,count;
+	byte		far *p,far *end;
+	longword	length;
+
+	if ((handle = open(filename,O_RDONLY | O_BINARY,S_IREAD)) == -1)
+		return(false);
+
+	size = filelength(handle);
+	if ((size < 14) || (size > mdMaxSize))
+	{
+		close(handle);
+		return(false);
+	}
+
+	MM_BombOnError(false);
+	MM_GetPtr(&mdSong,size);
+	MM_BombOnError(true);
+	if (mmerror)
+	{
+		mmerror = false;
+		close(handle);
+		return(false);
+	}
+
+	if (!CA_FarRead(handle,mdSong,size))
+	{
+		close(handle);
+		MM_FreePtr(&mdSong);
+		return(false);
+	}
+	close(handle);
+
+	MM_SetLock(&mdSong,true);	// DO NOT MOVE
+
+	p = mdSong;
+	end = p + (word)size;
+
+	//
+	// header chunk
+	//
+	if (_fstrncmp((char far *)p,"MThd",4))
+	{
+		SDL_MDFreeSong();
+		return(false);
+	}
+
+	count = (p[10] << 8) + p[11];
+	mdDivision = (p[12] << 8) + p[13];
+	if (!mdDivision || (mdDivision & 0x8000))
+	{
+		SDL_MDFreeSong();
+		return(false);
+	}
+
+	length = ((longword)p[4] << 24) + ((longword)p[5] << 16)
+		+ ((word)p[6] << 8) + p[7];
+	p += 8 + (word)length;
+
+	//
+	// track chunks
+	//
+	for (i = 0;(i < count) && (i < mdMaxTracks);i++)
+	{
+		if ((p >= end) || ((word)(end - p) < 8)
+		|| _fstrncmp((char far *)p,"MTrk",4))
+			break;
+
+		length = ((longword)p[4] << 24) + ((longword)p[5] << 16)
+			+ ((word)p[6] << 8) + p[7];
+		p += 8;
+		if (length > (word)(end - p))
+			length = (word)(end - p);
+
+		mdTracks[i].start = p;
+		mdTracks[i].end = p + (word)length;
+		p += (word)length;
+	}
+
+	if (!i)
+	{
+		SDL_MDFreeSong();
+		return(false);
+	}
+
+	mdNumTracks = i;
+	return(true);
+}
+
 //	Public routines
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1828,7 +2271,17 @@ SD_SetMusicMode(SMMode mode)
 			result = true;
 		}
 		break;
+	case smm_MIDI:
+		if (MPUPresent)
+		{
+			NeedsMusic = false;
+			result = true;
+		}
+		break;
 	}
+
+	if (result && (mode != smm_MIDI))
+		SDL_MDFreeSong();
 
 	if (result)
 		MusicMode = mode;
@@ -1890,6 +2343,9 @@ SD_Startup(void)
 		case 7:                     // Sound Source present at LPT3
 			ssPort = 3;
 			ssNoCheck = SoundSourcePresent = true;
+			break;
+		case 8:						// No MPU-401 detection
+			mdNoCheck = true;
 			break;
 		}
 	}
@@ -1958,6 +2414,9 @@ SD_Startup(void)
 						else
 							Quit("SD_Startup: Unsupported DMA value in BLASTER");
 						break;
+					case 'P':
+						mdPort = strtol(env + 1,&env,16);
+						break;
 					default:
 						while (isspace(*env))
 							env++;
@@ -1970,6 +2429,9 @@ SD_Startup(void)
 			SoundBlasterPresent = SDL_DetectSoundBlaster(port);
 		}
 	}
+
+	if (!mdNoCheck)
+		MPUPresent = SDL_DetectMPU();
 
 	for (i = 0;i < 255;i++)
 		pcSoundLookup[i] = i * 60;
@@ -2019,8 +2481,11 @@ SD_Default(boolean gotit,SDMode sd,SMMode sm)
 	{
 		switch (sm)
 		{
-		case sdm_AdLib:
+		case smm_AdLib:
 			gotsm = AdLibPresent;
+			break;
+		case smm_MIDI:
+			gotsm = MPUPresent;
 			break;
 		}
 	}
@@ -2046,9 +2511,13 @@ SD_Shutdown(void)
 		return;
 
 	SD_MusicOff();
+	SDL_MDFreeSong();
 	SD_StopSound();
 	SDL_ShutDevice();
 	SDL_CleanDevice();
+
+	if (MPUPresent)
+		SDL_ShutMPU();
 
 	if (SoundBlasterPresent)
 		SDL_ShutSB();
@@ -2276,6 +2745,10 @@ SD_MusicOff(void)
 		for (i = 0;i < sqMaxTracks;i++)
 			alOut(alFreqH + i + 1,0);
 		break;
+	case smm_MIDI:
+		sqActive = false;
+		SDL_MDNotesOff();
+		break;
 	}
 	sqActive = false;
 }
@@ -2306,6 +2779,34 @@ asm	popf
 
 ///////////////////////////////////////////////////////////////////////////
 //
+//	SD_StartMIDI() - loads a MID and starts playing
+//
+///////////////////////////////////////////////////////////////////////////
+void
+SD_StartMIDI(char *filename)
+{
+	SD_MusicOff();
+	SDL_MDFreeSong();
+
+	if ((MusicMode != smm_MIDI) || !filename)
+		return;
+
+	if (!SDL_MDLoadSong(filename))
+		return;
+
+	SDL_MDResetControllers();
+
+asm	pushf
+asm	cli
+
+	SDL_MDRewind();
+	SD_MusicOn();
+
+asm	popf
+}
+
+///////////////////////////////////////////////////////////////////////////
+//
 //	SD_FadeOutMusic() - starts fading out the music. Call SD_MusicPlaying()
 //		to see if the fadeout is complete
 //
@@ -2316,6 +2817,7 @@ SD_FadeOutMusic(void)
 	switch (MusicMode)
 	{
 	case smm_AdLib:
+	case smm_MIDI:
 		// DEBUG - quick hack to turn the music off
 		SD_MusicOff();
 		break;

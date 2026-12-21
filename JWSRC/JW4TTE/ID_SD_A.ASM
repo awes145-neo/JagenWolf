@@ -15,6 +15,7 @@ DEBUG	=	0
     EXTRN	SDL_SBStopSample:FAR
     EXTRN   SDL_SBPlaySeg:FAR
 	EXTRN	SDL_DigitizedDone:FAR
+	EXTRN	SDL_MDService:FAR
 	EXTRN	alOut:FAR
 
 ;============================================================================
@@ -58,6 +59,7 @@ DATASEG
 	EXTRN	t0OldService:DWORD
 
 	EXTRN	SoundMode:WORD
+	EXTRN	MusicMode:WORD
 	EXTRN	DigiMode:WORD
 
 	EXTRN	SoundNumber:WORD
@@ -463,6 +465,12 @@ ENDP
 	or	ax,ax
 	jz	@@nosq
 
+	cmp	[BYTE PTR MusicMode],smm_MIDI	; gm?
+	jne	@@sqadlib
+	call SDL_MDService					; okay
+	jmp	@@nosq
+
+@@sqadlib:
 	mov	ax,[sqHackLen]
 	or	ax,ax
 	jz	@@sqdone

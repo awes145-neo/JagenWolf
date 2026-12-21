@@ -8,7 +8,7 @@
 #define	EMSPageSizeSeg	(EMSPageSize >> 4)
 #define	EMSPageSizeKB	(EMSPageSize >> 10)
 #define	EMSFrameCount	4
-#define	PMPageSize		4096
+#define	PMPageSize		16384
 #define	PMPageSizeSeg	(PMPageSize >> 4)
 #define	PMPageSizeKB	(PMPageSize >> 10)
 #define	PMEMSSubPage	(EMSPageSize / PMPageSize)
@@ -75,6 +75,7 @@ extern	void	PM_Startup(void),
 				PM_Preload(boolean (*update)(word current,word total)),
 				PM_NextFrame(void),
 				PM_SetPageLock(int pagenum,PMLockType lock),
+				PM_LockDigiPage(int pagenum,boolean lock),
 				PM_SetMainPurge(int level),
 				PM_CheckMainMem(void);
 extern	memptr	PM_GetPageAddress(int pagenum),

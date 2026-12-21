@@ -123,9 +123,17 @@ void ReadConfig(void)
 		close(file);
 
 		if (sd == sdm_AdLib && !AdLibPresent && !SoundBlasterPresent)
+			sd = sdm_PC;				// id's code set sd twice here, so effects went off
+
+		if (sm == smm_AdLib && !AdLibPresent && !SoundBlasterPresent)
+			sm = MPUPresent ? smm_MIDI : smm_Off;
+
+		if (sm == smm_MIDI && !MPUPresent)
 		{
-			sd = sdm_PC;
-			sd = smm_Off;
+			if (AdLibPresent || SoundBlasterPresent)
+				sm = smm_AdLib;
+			else
+				sm = smm_Off;
 		}
 
 		if ((sds == sds_SoundBlaster && !SoundBlasterPresent) ||
@@ -146,15 +154,16 @@ void ReadConfig(void)
 	// no config file, so select by hardware
 	//
 		if (SoundBlasterPresent || AdLibPresent)
-		{
 			sd = sdm_AdLib;
-			sm = smm_AdLib;
-		}
 		else
-		{
 			sd = sdm_PC;
+
+		if (MPUPresent)
+			sm = smm_MIDI;
+		else if (SoundBlasterPresent || AdLibPresent)
+			sm = smm_AdLib;
+		else
 			sm = smm_Off;
-		}
 
 		if (SoundBlasterPresent)
 			sds = sds_SoundBlaster;
@@ -284,7 +293,7 @@ void NewGame (int difficulty,int episode)
 		 gamestate.ammo = 50;
 	 else
 		 gamestate.ammo = STARTAMMO;
-	gamestate.maxammo = 99;
+	gamestate.maxammo = 150;
 	gamestate.rockets = 0;
 	gamestate.maxrockets = 99;
 	gamestate.fuel = 0;
@@ -458,7 +467,7 @@ boolean SaveTheGame(int file,int x,int y)
 boolean LoadTheGame(int file,int x,int y)
 {
 	long checksum,oldchecksum;
-	objtype *ob,nullobj;
+	objtype nullobj;
 
 
 	checksum = 0;
@@ -554,7 +563,7 @@ boolean LoadTheGame(int file,int x,int y)
 		 gamestate.ammo = 50;
 	 else
 		 gamestate.ammo = STARTAMMO;
-	 gamestate.maxammo = 99;
+	 gamestate.maxammo = 150;
 	 gamestate.rockets = 0;
 	 gamestate.maxrockets = 99;
 	 gamestate.fuel = 0;
@@ -677,10 +686,8 @@ void CalcProjection (long focal)
 	long            intang;
 	float   angle;
 	double  tang;
-	double  planedist;
-	double  globinhalf;
 	int             halfview;
-	double  halfangle,facedist;
+	double  facedist;
 
 
 	focallength = focal;
@@ -816,7 +823,7 @@ void FinishSignon (void)
 	#endif
 
 	if (!NoWait)
-		VW_WaitVBL(10);
+		VW_WaitVBL(3*70);
 
 	#ifndef JAPAN
 	#endif
@@ -1124,8 +1131,6 @@ void DoJukebox(void)
 
 	fontnumber=1;
 	ClearMScreen ();
-	VWB_DrawPic(112,184,C_MOUSELBACKPIC);
-	DrawStripes (10);
 	SETFONTCOLOR (TEXTCOLOR,BKGDCOLOR);
 
 #ifndef SPEAR
@@ -1207,9 +1212,9 @@ void InitGame (void)
 
 
 #ifndef SPEAR
-	if (mminfo.mainmem < 235000L)
+	if (mminfo.mainmem < 121856L)
 #else
-	if (mminfo.mainmem < 257000L && !MS_CheckParm("debugmode"))
+	if (mminfo.mainmem < 143256L && !MS_CheckParm("debugmode"))
 #endif
 	{
 		memptr screen;
@@ -1255,7 +1260,7 @@ void InitGame (void)
 		gamestate.ammo = 50;
 	else
 		gamestate.ammo = 25;
-	gamestate.maxammo = 99;
+	gamestate.maxammo = 150;
 	gamestate.weapon = wp_pistol;
 	gamestate.chosenweapon = wp_pistol;
 	gamestate.bestweapon = wp_pistol;
@@ -1367,20 +1372,6 @@ boolean SetViewSize (unsigned width, unsigned height)
 }
 
 
-void ShowViewSize (int width)
-{
-	int     oldwidth,oldheight;
-
-	oldwidth = viewwidth;
-	oldheight = viewheight;
-
-	viewwidth = width*16;
-	viewheight = width*16*HEIGHTRATIO;
-	DrawPlayBorder ();
-
-	viewheight = oldheight;
-	viewwidth = oldwidth;
-}
 
 
 void NewViewSize (int width)
@@ -1406,7 +1397,6 @@ void NewViewSize (int width)
 
 void Quit (char *error)
 {
-	unsigned        finscreen;
 	memptr	screen;
 
 	if (virtualreality)
@@ -1471,10 +1461,7 @@ static  char *ParmStrings[] = {"baby","easy","normal","hard",""};
 
 void    DemoLoop (void)
 {
-	static int LastDemo;
 	int     i,level;
-	long nsize;
-	memptr	nullblock;
 
 //
 // check for launch from ted
@@ -1570,10 +1557,11 @@ void    DemoLoop (void)
 			UNCACHEGRCHUNK (TITLEPALETTE);
 #else
 			CA_CacheScreen (TITLEPIC);
+			DrawCopyright ();
 			VW_UpdateScreen ();
 			VW_FadeIn();
 #endif
-			if (IN_UserInput(TickBase*15))
+			if (IN_UserInput(TickBase*10))
 				break;
 			VW_FadeOut();
 //
@@ -1594,20 +1582,12 @@ void    DemoLoop (void)
 
 			if (IN_UserInput(TickBase*10))
 				break;
+			VW_FadeOut();
 #endif
 //
-// demo
+// loop back to title
 //
-
-			#ifndef SPEARDEMO
-			PlayDemo (LastDemo++%4);
-			#else
-			PlayDemo (0);
-			#endif
-
-			if (playstate == ex_abort)
-				break;
-			StartCPMusic(INTROSONG);
+			continue;
 		}
 
 		VW_FadeOut ();
@@ -1646,8 +1626,6 @@ char    *nosprtxt[] = {"nospr",nil};
 
 void main (void)
 {
-	int     i;
-
 
 #ifdef BETA
 	//

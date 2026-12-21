@@ -18,7 +18,6 @@
 #define   STR_CL    "Control"
 #define   STR_LG    "Cargar juego"
 #define   STR_SG    "Guardar juego"
-#define   STR_CV    "Cambiar vista"
 #define   STR_VS    "Ver anotacion"
 #define  STR_EG     "Abandonar"
 #define   STR_BD    "Regresar al demo"
@@ -45,6 +44,9 @@
 #define   STR_ALSB       "AdLib/Sound Blaster"
 #define   STR_DISNEY  "Disney Sound Source"
 #define   STR_SB         "Sound Blaster"
+#define	STR_GM		"General MIDI"
+#define	STR_COPYRIGHT1	"Copyright 1994, Id Software"
+#define	STR_COPYRIGHT2	"  Licensed to Atari Corp."
 
 #define   STR_MOUSEEN         "Raton activado"
 #define   STR_JOYEN   "Joystick activado"
@@ -72,9 +74,6 @@
 #define   STR_BKWD  "Atras"
 #define   STR_THINK "Pensando"
 
-#define   STR_SIZE1 "Use flechas para ajustar"
-#define   STR_SIZE2 "Enter para aceptar"
-#define   STR_SIZE3 "Esc para cancelar"
 
 #define   STR_YOUWIN     "Tu ganas"
 
