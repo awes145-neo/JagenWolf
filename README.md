@@ -6,10 +6,17 @@ Borland C++ 3.1 is the compiler you'll need. Take the source folder you want and
 
 # Credits
 BrotherTank
+
 KS_Presto
+
 KyleRTCW
+
 Wolf3DGuy
+
 Brian Rowan
+
 Martin Krysiak
+
 Moritz "Ripper" Kroll
+
 Ubermutant
