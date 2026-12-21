@@ -3777,12 +3777,14 @@ void CheckForEpisodes(void)
 //
 // JAPANESE VERSION
 //
-if (!findfirst("*.WL6",&f,FA_ARCH))
+if (!findfirst("*.JWS",&f,FA_ARCH))
 {
-  strcpy(extension,"WL6");
+  strcpy(extension,"JWS");
 }
-else
-  Quit("NO WOLFENSTEIN DATA FILES TO BE FOUND!");
+else {
+	printf("Cannot find any JagenWolf Second Encounter files!\n");
+	exit(1);
+}
 
 strcat(configname,extension);
 strcat(SaveName,extension);

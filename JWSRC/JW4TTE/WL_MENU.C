@@ -3896,9 +3896,9 @@ void CheckForEpisodes(void)
 //
 #ifndef UPLOAD
 #ifndef SPEAR
-	if (!findfirst("*.WL6",&f,FA_ARCH))
+	if (!findfirst("*.JWT",&f,FA_ARCH))
 	{
-		strcpy(extension,"WL6");
+		strcpy(extension,"JWT");
 		NewEmenu[2].active =
 		NewEmenu[4].active =
 		NewEmenu[6].active =
@@ -3947,8 +3947,10 @@ void CheckForEpisodes(void)
 	{
 		strcpy(extension,"WL1");
 	}
-	else
-		Quit("NO WOLFENSTEIN 3-D DATA FILES to be found!");
+	else {
+		printf("Cannot find any JagenWolf Third Encounter files!\n");
+		exit(1);
+	}
 #endif
 
 	strcat(configname,extension);
